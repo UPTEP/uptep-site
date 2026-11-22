@@ -4,7 +4,7 @@ require '/home/uptep/private/app/bootstrap.php';
 require '/home/uptep/private/app/view.php';
 require '/home/uptep/private/app/web-convoys.php';
 $u=requireUser();$error='';$member=null;$confirmation=null;$data=[];
-$tabs=['tableau'=>'Demandes','nouvelle'=>'Nouvelle demande','livraisons'=>'Livraisons','en-cours'=>'Convois en cours'];
+$tabs=['tableau'=>'Demandes','nouvelle'=>'Nouvelle demande','livraisons'=>'Livraisons','en-cours'=>'Convois en cours','lancements'=>'Lancements'];
 $tab=is_string($_GET['vue']??null)?$_GET['vue']:'tableau';
 $success=$_SESSION['convoy_success']??null;unset($_SESSION['convoy_success']);
 try {
@@ -59,6 +59,8 @@ try {
         $q=db()->prepare('SELECT c.*,d.pseudo_demandeur FROM convois_effectues c JOIN demandes_convois d ON d.id=c.iddemande WHERE NOT c.annule AND c.date_arrivee>now() AND c.id>?'.botHiddenSql(db(),$member['player_id'],'c.iddemande').' ORDER BY c.id LIMIT 51');
         $q->execute([$cursor]);$rows=$q->fetchAll(PDO::FETCH_ASSOC);$more=count($rows)>50;$rows=array_slice($rows,0,50);
         $data=['lignes'=>$rows,'suite_apres'=>$more?(string)end($rows)['id']:null];
+    }elseif($tab==='lancements'){
+        $data=botLaunchBoard(db(),$member['player_id']);
     }
 }catch(DomainException $ex){http_response_code($ex->getCode()?:422);$error=$ex->getMessage();}
 catch(Throwable $ex){error_log('UPTEP web convoys: '.$ex->getMessage());http_response_code(503);$error='Les convois sont momentanément indisponibles. Réessaie dans quelques instants.';}
@@ -79,6 +81,12 @@ function convoyLaunchInfo(array $d,bool $detail): void {
     $prev=$d['lancement_precedent']??null;if(!$prev||($d['fini']&&!$detail))return;$running=strtotime((string)$prev['fin_construction'])>time();if(!$running&&!$detail&&$d['valide'])return; ?>
 <p class="convoy-meta">⏳ <?= e($kind) ?> précédente : <a href="/convois.php?id=<?= e($prev['id']) ?>"><?= e(($prev['objet']??'#'.$prev['id']).($prev['niveau']?' niv. '.$prev['niveau']:'')) ?></a> · <?= $running?'en cours jusqu’au ':'terminée le ' ?><?= e(convoyDate($prev['fin_construction'])) ?></p>
 <?php }
+// Elapsed time, coarse: "2 j 5 h", "5 h 12 min", "12 min".
+function convoyElapsed(int $seconds): string {
+    $seconds=max(0,$seconds);$d=intdiv($seconds,86400);$h=intdiv($seconds%86400,3600);$m=intdiv($seconds%3600,60);
+    return $d?$d.' j '.$h.' h':($h?$h.' h '.$m.' min':max(1,$m).' min');
+}
+function convoyWork(array $r): string {return ($r['objet']??'Ressources').($r['niveau']?' niv. '.$r['niveau']:'');}
 function convoyLink(array $replace,string $label): void {$q=array_merge($_GET,$replace); ?><a class="save-user" href="/convois.php?<?= e(http_build_query($q)) ?>"><?= e($label) ?></a><?php }
 workspaceStart($u,'Demandes et convois'); ?>
 <div class="convoy-page"><h1>Demandes et convois</h1><p class="admin-intro">Organise tes demandes et tes livraisons ici ou sur Discord. Les données et les droits sont partagés.</p>
@@ -117,6 +125,10 @@ workspaceStart($u,'Demandes et convois'); ?>
 <?php if($data['suite_apres']??null)convoyLink(['apres'=>$data['suite_apres']],'Demandes suivantes'); ?>
 <?php elseif($tab==='livraisons'): ?><form class="convoy-filters" method="get"><input type="hidden" name="vue" value="livraisons"><label>Vitesse d’attaque<input type="number" name="vitesse" min="0" max="999" required value="<?= e((string)($data['vitesse']??'0')) ?>"></label><button class="save-user">Calculer les trajets</button></form><p>Demandes validées des autres membres, classées du plus proche au plus éloigné. Durées aller estimées.</p>
 <div class="users-panel users-scroll"><table class="users-table"><thead><tr><th>Demande</th><th>Pommes restantes</th><th>Matériaux restants</th><th>Distance</th><th>Trajet aller</th><th>Livraison</th></tr></thead><tbody><?php foreach($data['lignes']??[] as $r): ?><tr><td><a href="/convois.php?id=<?= e($r['id']) ?>">#<?= e($r['id'].' · '.$r['pseudo_demandeur']) ?></a><?php convoyAutoBadge($r); ?><?php $prev=$r['lancement_precedent'];if($prev&&strtotime((string)$prev['fin_construction'])>time()): ?><br><small>⏳ <?= e(($prev['objet']??'Construction').($prev['niveau']?' niv. '.$prev['niveau']:'')) ?> en cours jusqu’au <?= e(convoyDate($prev['fin_construction'])) ?></small><?php endif; ?></td><td><?= convoyAmount($r['nbpomme_restant']) ?></td><td><?= convoyAmount($r['nbmateriaux_restant']) ?></td><td><?= $r['distance']===null?'—':number_format($r['distance'],1,',',' ') ?></td><td><?= $r['seconds']===null?'Indisponible':e(intdiv($r['seconds'],3600).'h '.intdiv($r['seconds']%3600,60).'m '.$r['seconds']%60 .'s') ?></td><td><?php if($r['auto_production']): ?><span aria-disabled="true" title="Envoi désactivé : auto production.">Envoi désactivé</span><?php else: ?><a href="https://s5.fourmizzz.fr/commerce.php?ID=<?= e($r['iddemandeur']) ?>" target="_blank" rel="noopener noreferrer">Commerce ↗</a><?php endif; ?></td></tr><?php endforeach; ?></tbody></table><?php if(empty($data['lignes'])): ?><p class="chaine-empty">Aucune demande à livrer.</p><?php endif; ?></div>
+<?php elseif($tab==='lancements'): $now=time(); ?><section class="users-panel convoy-card"><h2>Lancements à confirmer</h2><p>Demandes livrées dont la construction ou la recherche n’a pas encore été confirmée. Le délai court depuis l’arrivée du dernier convoi ; il passe en rouge après 24 h. Le demandeur confirme depuis le détail de sa demande.</p>
+<div class="users-scroll"><table class="users-table convoy-launch-table"><thead><tr><th>Joueur</th><th>Demande</th><th>Livrée le</th><th>Délai</th><th>Demande ouverte</th></tr></thead><tbody><?php foreach($data['a_confirmer']??[] as $r): $since=$now-strtotime((string)$r['date_livraison']); ?><tr><td><strong><?= e($r['pseudo_demandeur']) ?></strong><?php if($r['a_confirmer_joueur']>1): ?><br><small><?= e((string)$r['a_confirmer_joueur']) ?> à confirmer</small><?php endif; ?></td><td><a href="/convois.php?id=<?= e($r['id']) ?>">#<?= e($r['id']) ?></a> · <?= e(convoyWork($r)) ?></td><td><?= e(convoyDate($r['date_livraison'])) ?></td><td><?php if($since<0): ?><span class="convoy-launch-transit">En route</span><?php else: ?><span class="<?= $since>86400?'convoy-launch-late':'' ?>"><?= e(convoyElapsed($since)) ?></span><?php endif; ?></td><td><?php foreach($r['demandes_ouvertes'] as $o): ?><a href="/convois.php?id=<?= e($o['id']) ?>">#<?= e($o['id']) ?></a> <small><?= $o['valide']?'validée':'en attente' ?></small><br><?php endforeach; ?><?= $r['demandes_ouvertes']?'':'—' ?></td></tr><?php endforeach; ?></tbody></table><?php if(empty($data['a_confirmer'])): ?><p class="chaine-empty">Aucun lancement à confirmer.</p><?php endif; ?></div></section>
+<section class="users-panel convoy-card"><h2>Constructions en cours</h2><p>Lancements confirmés dont la fin est à venir, de la plus proche à la plus lointaine.</p>
+<div class="users-scroll"><table class="users-table convoy-launch-table"><thead><tr><th>Joueur</th><th>Demande</th><th>Lancée le</th><th>Fin prévue</th><th>Temps restant</th><th>Lancée après livraison</th></tr></thead><tbody><?php foreach($data['en_cours']??[] as $r): $after=strtotime((string)$r['lancement_construction'])-strtotime((string)$r['date_livraison']); ?><tr><td><strong><?= e($r['pseudo_demandeur']) ?></strong></td><td><a href="/convois.php?id=<?= e($r['id']) ?>">#<?= e($r['id']) ?></a> · <?= e(convoyWork($r)) ?></td><td><?= e(convoyDate($r['lancement_construction'])) ?></td><td><?= e(convoyDate($r['fin_construction'])) ?></td><td><?= e(convoyElapsed(strtotime((string)$r['fin_construction'])-$now)) ?></td><td><?= $r['date_livraison']===null?'—':($after<=0?'Dès la livraison':e(convoyElapsed($after))) ?></td></tr><?php endforeach; ?></tbody></table><?php if(empty($data['en_cours'])): ?><p class="chaine-empty">Aucune construction en cours.</p><?php endif; ?></div></section>
 <?php elseif($tab==='en-cours'): ?><section class="users-panel convoy-card"><h2>Convois en cours</h2><p>Livraisons actuellement en transit vers les membres de l’alliance.</p><?php convoyTable($data['lignes']??[],$member); ?><?php if($data['suite_apres']??null)convoyLink(['apres'=>$data['suite_apres']],'Convois suivants'); ?></section>
 <?php endif; ?>
 <?php endif;endif; ?></div><script src="/assets/convoy-tables.js?v=1" defer></script><?php workspaceEnd();

@@ -56,6 +56,27 @@ function botPreviousLaunch(PDO $p,string $player,string $before,string $kind): ?
     foreach($q->fetchAll(PDO::FETCH_ASSOC) as $r)if(botConstructionKind($r['objet'])===$kind)return $r;
     return null;
 }
+// Alliance-wide launch board: delivered demands still awaiting a launch confirmation (same window
+// as botLaunchExpected), and confirmed works still running. "Delivered" is the later of the
+// completion and the last convoy arrival: a demand is completed when the last convoy is declared,
+// hours before it reaches the requester. Restricted demands stay hidden from non-listed viewers.
+function botLaunchBoard(PDO $p,?string $viewer): array {
+    $hidden=botHiddenSql($p,$viewer,'d.id');
+    $delivered="(SELECT GREATEST(d.date_fin,MAX(c.date_arrivee)) FROM convois_effectues c WHERE c.iddemande=d.id AND NOT c.annule)";
+    $q=$p->prepare("SELECT d.id::text,d.iddemandeur::text,d.pseudo_demandeur,d.objet,d.niveau,d.date_fin,COALESCE($delivered,d.date_fin) AS date_livraison FROM demandes_convois d WHERE d.fini AND NOT d.annulee AND d.lancement_construction IS NULL AND d.date_fin>=GREATEST(?::timestamptz,now()-interval '30 days')$hidden ORDER BY date_livraison,d.id");
+    $q->execute([CONSTRUCTION_LAUNCH_SINCE]);$pending=$q->fetchAll(PDO::FETCH_ASSOC);
+    $q=$p->query("SELECT d.id::text,d.iddemandeur::text,d.pseudo_demandeur,d.objet,d.niveau,d.lancement_construction,d.fin_construction,COALESCE($delivered,d.date_fin) AS date_livraison FROM demandes_convois d WHERE NOT d.annulee AND d.lancement_construction IS NOT NULL AND d.fin_construction>now()$hidden ORDER BY d.fin_construction,d.id");
+    $running=$q->fetchAll(PDO::FETCH_ASSOC);
+    // Open demands of the players awaiting a confirmation: those the new rule holds back.
+    $open=[];$players=array_values(array_unique(array_column($pending,'iddemandeur')));
+    if($players){
+        $q=$p->query('SELECT d.id::text,d.iddemandeur::text,d.valide FROM demandes_convois d WHERE NOT d.fini AND NOT d.annulee AND d.iddemandeur IN ('.implode(',',array_map('intval',$players)).')'.$hidden.' ORDER BY d.id');
+        foreach($q->fetchAll(PDO::FETCH_ASSOC) as $r)$open[$r['iddemandeur']][]=['id'=>$r['id'],'valide'=>(bool)$r['valide']];
+    }
+    $count=array_count_values(array_column($pending,'iddemandeur'));
+    foreach($pending as &$r){$r['a_confirmer_joueur']=$count[$r['iddemandeur']];$r['demandes_ouvertes']=$open[$r['iddemandeur']]??[];}unset($r);
+    return ['a_confirmer'=>$pending,'en_cours'=>$running];
+}
 // Restricted demands (demandes_visibilite): shown only to their requester and the listed players.
 function botHiddenDemandIds(PDO $p,?string $viewer): array {
     $viewer=$viewer!==null&&preg_match('/\A[1-9][0-9]{0,18}\z/',$viewer)?$viewer:'0';
