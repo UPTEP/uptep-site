@@ -5,9 +5,9 @@ require_once __DIR__.'/resource-activity.php';
 
 /* Who sees when a hunt or a flood arrives, and which troops a flood carries.
  * An arrival still to come is shown:
- *  - exactly to the players concerned (the hunter; a flood's sender and target) and to the chefs;
- *  - rounded up (MOVES_ROUND_MINUTES, see movesRoundUp) to the members who have a concerned player
- *    among their first MOVES_VISIBLE_LEVELS chain levels below them ("Mes cibles");
+ *  - exactly to the player who launched it (the hunter, a flood's sender) and to the chefs;
+ *  - rounded up (MOVES_ROUND_MINUTES, see movesRoundUp) to a flood's target, and to the members who have
+ *    a concerned player among their first MOVES_VISIBLE_LEVELS chain levels below them ("Mes cibles");
  *  - without any time to everyone else (Greniers and high Passeurs, players outside the chain).
  * Once arrived, the time is shown to all. A flood's troop detail is shown to its sender and to the chefs;
  * everyone else gets the total number of units. Every rule is applied on the server: a browser,
@@ -29,24 +29,32 @@ function movesRoundUp(int $at): int {
 /** The viewer's rights: game player id, chef, and the players of his first levels below (chain order). */
 function movesViewer(?string $player): array {
     if($player===null||!preg_match('/\A[1-9][0-9]{0,17}\z/',$player))return ['id'=>null,'chef'=>false,'near'=>[]];
-    $q=db()->prepare("SELECT EXISTS(SELECT 1 FROM users WHERE game_player_id=? AND status='active' AND is_chef)");$q->execute([$player]);
     $near=[];$targets=movementsTargets($player);
     foreach($targets['targets']??[] as $t)if($t['level']<=MOVES_VISIBLE_LEVELS)$near[(string)$t['id']]=true;
-    return ['id'=>$player,'chef'=>(bool)$q->fetchColumn(),'near'=>$near];
+    return ['id'=>$player,'chef'=>movesChef($player),'near'=>$near];
+}
+/** Is this game player an active chef's account? */
+function movesChef(?string $player): bool {
+    if($player===null||!preg_match('/\A[1-9][0-9]{0,17}\z/',$player))return false;
+    $q=db()->prepare("SELECT EXISTS(SELECT 1 FROM users WHERE game_player_id=? AND status='active' AND is_chef)");$q->execute([$player]);
+    return (bool)$q->fetchColumn();
 }
 
-/** 'exact', 'approx' or 'hidden': how the viewer sees an arrival concerning these players. */
-function movesPrecision(array $viewer,int $at,array $players,?int $now=null): string {
+/** 'exact', 'approx' or 'hidden': how the viewer sees an arrival launched by $players (exact for them)
+ * and also concerning $rounded (a flood's target: rounded for it). */
+function movesPrecision(array $viewer,int $at,array $players,?int $now=null,array $rounded=[]): string {
     if($viewer['chef']||$at<=($now??time()))return 'exact';
-    $players=array_map('strval',array_filter($players,static fn($p)=>$p!==null&&$p!==''));
+    $clean=static fn(array $list)=>array_map('strval',array_values(array_filter($list,static fn($p)=>$p!==null&&$p!=='')));
+    $players=$clean($players);$rounded=$clean($rounded);
     if($viewer['id']!==null&&in_array($viewer['id'],$players,true))return 'exact';
-    foreach($players as $p)if(isset($viewer['near'][$p]))return 'approx';
+    if($viewer['id']!==null&&in_array($viewer['id'],$rounded,true))return 'approx';
+    foreach([...$players,...$rounded] as $p)if(isset($viewer['near'][$p]))return 'approx';
     return 'hidden';
 }
 
 /** Arrival as the viewer may see it: [precision, timestamp or null]. */
-function movesArrival(array $viewer,int $at,array $players,?int $now=null): array {
-    $precision=movesPrecision($viewer,$at,$players,$now);
+function movesArrival(array $viewer,int $at,array $players,?int $now=null,array $rounded=[]): array {
+    $precision=movesPrecision($viewer,$at,$players,$now,$rounded);
     return [$precision,$precision==='exact'?$at:($precision==='approx'?movesRoundUp($at):null)];
 }
 

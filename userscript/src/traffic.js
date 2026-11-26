@@ -14,6 +14,8 @@ function mountTraffic(context,data,serverTime){
  const exact=new Intl.DateTimeFormat('fr-FR',{timeZone:'Europe/Paris',dateStyle:'short',timeStyle:'medium'});
  const format=value=>{try{return BigInt(value).toLocaleString('fr-FR');}catch{return '—';}};
  const duration=ms=>{let s=Math.max(0,Math.ceil(ms/1000));const days=Math.floor(s/86400);s%=86400;const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return days?`${days} j ${h} h`:h?`${h} h ${String(m).padStart(2,'0')} min`:m?`${m} min ${String(s%60).padStart(2,'0')} s`:`${s} s`;};
+ // Rounded arrival: minutes only, no false precision.
+ const approxDuration=ms=>{const total=Math.max(1,Math.ceil(ms/60000)),days=Math.floor(total/1440),h=Math.floor(total%1440/60),m=total%60;return days?`${days} j ${h} h`:h?`${h} h ${String(m).padStart(2,'0')} min`:`${m} min`;};
  const tabs=[],groups=[];
  for(const [kind,label,icon] of [['flood','Attaques','⚔'],['convoy','Convois','📦']]){
   const button=make('button',null,tablist);button.type='button';button.className='uptep-traffic-tab';button.id='uptep-traffic-tab-'+kind;button.setAttribute('role','tab');
@@ -34,8 +36,9 @@ function mountTraffic(context,data,serverTime){
     make('span',direction==='outgoing'?item.pseudo:'Moi',route).className=direction==='outgoing'?'uptep-traffic-target':'uptep-traffic-me';
     make('div',item.kind==='convoy'?`🍎 ${format(item.food)} · 🪵 ${format(item.materials)}`:item.location||'Lieu non renseigné',li).className='uptep-traffic-meta';
     const time=make('div',null,li);time.className='uptep-traffic-arrival';const countdown=make('span','',time);countdown.className='uptep-traffic-countdown';
-    const at=make('time',' · '+date.format(arrival),time);at.dateTime=item.arrival_at;at.title='Arrivée le '+exact.format(arrival)+' (Paris)';
-    entries.push({li,countdown,arrival});
+    // A flood coming to the player arrives at the latest at this time: the site rounds it up (approx).
+    const at=make('time',(item.approx?' · vers ':' · ')+date.format(arrival),time);at.dateTime=item.arrival_at;at.title=item.approx?'Arrivée vers le '+date.format(arrival)+' (heure arrondie, Paris)':'Arrivée le '+exact.format(arrival)+' (Paris)';
+    entries.push({li,countdown,arrival,approx:item.approx===true});
    }
    groups.push({kind,headingText,list,empty,entries,label:directionLabel});
   }
@@ -57,7 +60,7 @@ function mountTraffic(context,data,serverTime){
  function tick(){
   if(disposed)return;const current=now();let count=0;const counts={flood:0,convoy:0};
   for(const group of groups){
-   group.entries=group.entries.filter(entry=>{if(entry.arrival<=current){entry.li.remove();return false;}entry.countdown.textContent='Dans '+duration(entry.arrival-current);return true;});
+   group.entries=group.entries.filter(entry=>{if(entry.arrival<=current){entry.li.remove();return false;}entry.countdown.textContent=entry.approx?'Dans ~'+approxDuration(entry.arrival-current):'Dans '+duration(entry.arrival-current);return true;});
    const n=group.entries.length;group.headingText.textContent=group.label+' · '+n;group.empty.hidden=n>0;group.list.hidden=n===0;count+=n;counts[group.kind]+=n;
   }
   for(const tab of tabs)tab.button.textContent=tab.icon+' '+tab.label+' · '+counts[tab.kind];

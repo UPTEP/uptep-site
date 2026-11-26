@@ -35,9 +35,15 @@ function floodCreate(PDO $p,PDO $game,array $b): array {
   $rows=floodResolve($p,$game,$b);
   foreach($rows as $i=>$r)foreach(['target_id','target_discord'] as $key)if(!array_key_exists($key,$b['floods'][$i])||$b['floods'][$i][$key]!==$r[$key])throw new DomainException('Une association joueur a changé. Recommence la déclaration pour vérifier le destinataire.',409);
   $q=$p->prepare("INSERT INTO bot_flood_batches(commande_id,payload_hash,response) VALUES (?,?,'{}')");$q->execute([$command,$hash]);$saved=[];
-  foreach($rows as $i=>$r){$q=$p->prepare('INSERT INTO floods(commande_id,ordinal,sender_id,sender_pseudo,sender_discord,target_id,target_pseudo,target_discord,location,troops,arrival_at,captured_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id::text');$q->execute([$command,$i,$actor['id'],$actor['pseudo'],$discord,$r['target_id'],$r['pseudo'],$r['target_discord'],$r['location'],$r['troops'],$r['arrival_at'],$b['captured_at']]);$saved[]=$r+['id'=>$q->fetchColumn(),'sender_pseudo'=>$actor['pseudo']];}
+  foreach($rows as $i=>$r){$q=$p->prepare('INSERT INTO floods(commande_id,ordinal,sender_id,sender_pseudo,sender_discord,target_id,target_pseudo,target_discord,location,troops,arrival_at,captured_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id::text');$q->execute([$command,$i,$actor['id'],$actor['pseudo'],$discord,$r['target_id'],$r['pseudo'],$r['target_discord'],$r['location'],$r['troops'],$r['arrival_at'],$b['captured_at']]);$saved[]=$r+['id'=>$q->fetchColumn(),'sender_pseudo'=>$actor['pseudo'],'arrival_target'=>floodTargetArrival($r)];}
   $out=['ok'=>true,'floods'=>$saved];$q=$p->prepare('UPDATE bot_flood_batches SET response=?::jsonb WHERE commande_id=?');$q->execute([floodJson($out),$command]);$p->commit();return $out;
  }catch(Throwable $e){if($p->inTransaction())$p->rollBack();throw $e;}
+}
+/** Arrival shown in the target's DM: rounded up (movement-privacy.php), exact (null here) for a chef. */
+function floodTargetArrival(array $r): ?string {
+ require_once __DIR__.'/movement-privacy.php';
+ if(movesChef($r['target_id']??null))return null;
+ return gmdate('Y-m-d\TH:i:s\Z',movesRoundUp((new DateTimeImmutable($r['arrival_at']))->getTimestamp()));
 }
 function floodList(PDO $p,PDO $game,array $b): array {
  // Times and troops as the member may see them (movement-privacy.php): the time exact, rounded up or hidden,
@@ -50,7 +56,7 @@ function floodList(PDO $p,PDO $game,array $b): array {
  $q=$p->prepare('SELECT id::text,sender_id::text,sender_pseudo,target_id::text,target_pseudo AS pseudo,location,troops,arrival_at FROM floods WHERE '.$where.' ORDER BY arrival_at,id');$q->execute($params);
  $rights=movesViewer($actor['id']);$now=time();$floods=[];
  foreach($q->fetchAll(PDO::FETCH_ASSOC) as $r){
-  [$precision,$at]=movesArrival($rights,(new DateTimeImmutable($r['arrival_at']))->getTimestamp(),[$r['sender_id'],$r['target_id']],$now);
+  [$precision,$at]=movesArrival($rights,(new DateTimeImmutable($r['arrival_at']))->getTimestamp(),[$r['sender_id']],$now,[$r['target_id']]);
   $known=trim((string)$r['troops'])!=='';$detail=$known&&movesTroopDetail($rights,$r['sender_id']);
   $floods[]=['id'=>$r['id'],'sender_pseudo'=>$r['sender_pseudo'],'pseudo'=>$r['pseudo'],'location'=>$r['location'],
    'troops'=>$detail?$r['troops']:null,'troops_total'=>$known?movesTroopTotal($r['troops']):null,'troops_known'=>$known,

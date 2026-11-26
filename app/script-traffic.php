@@ -25,10 +25,15 @@ function scriptTraffic(PDO $p,array $actor): array {
     ) AS traffic ORDER BY arrival_at,kind,id::bigint,direction");
     $q->execute([$player,$player,$player,$player]);
     $out=['outgoing'=>[],'incoming'=>[]];
+    // A flood coming to the player shows its arrival rounded up, except for a chef (movement-privacy.php).
+    require_once __DIR__.'/movement-privacy.php';$chef=null;
     foreach($q->fetchAll(PDO::FETCH_ASSOC) as $row){
-        $direction=$row['direction'];unset($row['direction']);
-        $row['arrival_at']=(new DateTimeImmutable($row['arrival_at']))->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z');
+        $direction=$row['direction'];unset($row['direction']);$at=(new DateTimeImmutable($row['arrival_at']))->getTimestamp();
+        $row['approx']=$row['kind']==='flood'&&$direction==='incoming'&&!($chef??=movesChef($player));
+        $row['arrival_at']=gmdate('Y-m-d\TH:i:s\Z',$row['approx']?movesRoundUp($at):$at);
         $out[$direction][]=$row;
     }
+    // Rounded arrivals change the order: keep each list by shown time.
+    foreach($out as &$list)usort($list,static fn($a,$b)=>strcmp($a['arrival_at'],$b['arrival_at']));unset($list);
     return $out;
 }

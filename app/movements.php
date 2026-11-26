@@ -15,7 +15,7 @@ function movementsData(DateTimeImmutable $from,DateTimeImmutable $to,?string $vi
     $events=[];$range=[$from->format('c'),$to->format('c')];$rights=movesViewer($viewer);$now=time();
     $q=db()->prepare("SELECT id,sender_id::text,sender_pseudo,target_id::text,target_pseudo,location,troops,arrival_at,created_at FROM floods WHERE arrival_at>=?::timestamptz AND arrival_at<?::timestamptz ORDER BY arrival_at,id");$q->execute($range);
     foreach($q as $f){
-        [$precision,$at]=movesArrival($rights,movementsTime($f['arrival_at']),[$f['sender_id'],$f['target_id']],$now);
+        [$precision,$at]=movesArrival($rights,movementsTime($f['arrival_at']),[$f['sender_id']],$now,[$f['target_id']]);
         $events[]=['type'=>'flood','at'=>$at,'precision'=>$precision,'label'=>$f['sender_pseudo'].' → '.$f['target_pseudo'],
             'players'=>array_values(array_filter([$f['sender_id'],$f['target_id']])),
             'people'=>array_values(array_filter([[$f['sender_id'],$f['sender_pseudo']],$f['target_id']?[$f['target_id'],$f['target_pseudo']]:null])),

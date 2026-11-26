@@ -57,9 +57,9 @@ try {
         $qPeriod=[];foreach(['periode','debut','fin'] as $k)if(is_string($_GET[$k]??null)&&$_GET[$k]!=='')$qPeriod[$k]=$_GET[$k];
         $period=botReportPeriod($qPeriod);$args=[$period['depuis'],$period['avant']];
         $where='f.arrival_at>=?::timestamptz AND f.arrival_at<?::timestamptz';
-        // Floods still to come: only for their sender, their target and the chefs (movement-privacy.php).
+        // Floods still to come: only for their sender and the chefs (movement-privacy.php); the target sees them rounded in Mouvements.
         $rights=movesViewer($u['game_player_id']===null?null:(string)$u['game_player_id']);
-        if(!$rights['chef']){$where.=' AND (f.arrival_at<=now() OR f.sender_id=?::bigint OR f.target_id=?::bigint)';array_push($args,$rights['id']??'0',$rights['id']??'0');}
+        if(!$rights['chef']){$where.=' AND (f.arrival_at<=now() OR f.sender_id=?::bigint)';$args[]=$rights['id']??'0';}
         foreach(['expediteur'=>'f.sender_pseudo','destinataire'=>'f.target_pseudo'] as $k=>$col){
             if(is_string($_GET[$k]??null)&&trim($_GET[$k])!==''){
                 $val=trim($_GET[$k]);if(mb_strlen($val)>100)throw new DomainException('Pseudo invalide.',422);
@@ -137,7 +137,7 @@ foreach($filterFields as $key=>$label): ?><label><?= e($label) ?><input name="<?
 <div class="users-panel users-scroll"><table class="users-table"><thead><tr><th>#</th><th>Attaquant</th><th>Cible</th><th>Lieu</th><th>Troupes</th><th>Arrivée</th><th>Déclaré le</th></tr></thead><tbody>
 <?php foreach($data['lignes']??[] as $row): ?><tr><td>#<?= e((string)$row['id']) ?></td><td><?= e($row['sender_pseudo']) ?></td><td><?= e($row['target_pseudo']) ?></td><td><?= e($row['location']??'—') ?></td><td><?php $troops=resourceTroops($row['troops']); ?><?= $troops===null?'Non renseignées':convoyAmount((string)(int)$troops) ?></td><td><?= e(convoyDate($row['arrival_at'])) ?></td><td><?= e(convoyDate($row['created_at'])) ?></td></tr><?php endforeach; ?>
 </tbody></table><?php if(empty($data['lignes'])): ?><p class="chaine-empty">Aucun flood sur cette période.</p><?php endif; ?></div>
-<p>Les floods encore en route n’apparaissent ici que pour leur attaquant et leur cible : voir Mouvements pour les autres (heure arrondie ou masquée selon ton rang). Troupes : nombre total d’unités déclarées.</p>
+<p>Les floods encore en route n’apparaissent ici que pour leur attaquant : voir Mouvements pour les autres, y compris ceux vers toi (heure arrondie ou masquée selon ton rang). Troupes : nombre total d’unités déclarées.</p>
 <?php elseif($tab==='chasses'): ?>
 <div class="users-panel users-scroll"><table class="users-table"><thead><tr><th>#</th><th>Joueur</th><th>Surface chassée</th><th>Lancement</th><th>Arrivée</th><th>Source</th></tr></thead><tbody>
 <?php foreach($data['lignes']??[] as $row): ?><tr><td>#<?= e((string)$row['id']) ?></td><td><?= e($row['pseudo']) ?></td><td><?= convoyAmount($row['area']) ?> cm²</td><td><?= e(convoyDate($row['first_seen_at'])) ?></td><td><?= e(convoyDate($row['arrival_at'])) ?></td><td><?= e(($row['source']??'')==='discord'?'Discord':'UPTEP+') ?></td></tr><?php endforeach; ?>

@@ -102,7 +102,7 @@ workspaceStart($u,'Mouvements');
 </ol>
 <p class="moves-empty" data-moves-none hidden>Aucun mouvement pour ces filtres.</p>
 <?php endif; ?>
-<p class="moves-note">Floods et convois déclarés (bot, site, UPTEP+), chasses relevées par UPTEP+ ou déclarées sur Discord. Les convois et chasses annulés ne sont pas affichés. Les heures sont celles déclarées : ce ne sont pas des confirmations du jeu.<br>Chasses et floods à venir : heure exacte pour les joueurs concernés et les chefs, arrondie <?= e(movesRoundLabel()) ?> (« ~ ») pour les <?= MOVES_VISIBLE_LEVELS ?> rangs au-dessus d’eux dans la chaîne, masquée pour les autres. Le détail des troupes d’un flood est réservé à son attaquant et aux chefs.</p>
+<p class="moves-note">Floods et convois déclarés (bot, site, UPTEP+), chasses relevées par UPTEP+ ou déclarées sur Discord. Les convois et chasses annulés ne sont pas affichés. Les heures sont celles déclarées : ce ne sont pas des confirmations du jeu.<br>Chasses et floods à venir : heure exacte pour le chasseur ou l’attaquant et pour les chefs, arrondie <?= e(movesRoundLabel()) ?> (« ~ ») pour la cible du flood et pour les <?= MOVES_VISIBLE_LEVELS ?> rangs au-dessus d’eux dans la chaîne, masquée pour les autres. Le détail des troupes d’un flood est réservé à son attaquant et aux chefs.</p>
 <?php endif; ?>
 </div>
 <?php workspaceEnd(); ?>

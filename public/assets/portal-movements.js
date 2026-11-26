@@ -119,7 +119,7 @@ window.uptepMovements=(()=>{
   if(!data.events.length)body.push(el('p','pm-empty',data.day<data.today?'Aucune arrivée enregistrée ce jour-là.':'Aucune arrivée prévue ce jour-là pour le moment.'));
   else if(!visible)body.push(el('p','pm-empty',folded&&!showEarlier?'Plus aucune arrivée prévue pour le reste de la journée.':'Aucun mouvement pour ces filtres.'));
   else body.push(list);
-  body.push(el('p','pm-note','Floods et convois déclarés, chasses relevées par UPTEP+ ou déclarées sur Discord. Heures de Paris ; ce ne sont pas des confirmations du jeu. Chasses et floods à venir : heure exacte pour les joueurs concernés et les chefs, arrondie (« ~ ») pour les rangs juste au-dessus d’eux dans la chaîne, masquée pour les autres. Détail des troupes réservé à l’attaquant et aux chefs.'));
+  body.push(el('p','pm-note','Floods et convois déclarés, chasses relevées par UPTEP+ ou déclarées sur Discord. Heures de Paris ; ce ne sont pas des confirmations du jeu. Chasses et floods à venir : heure exacte pour le chasseur ou l’attaquant et pour les chefs, arrondie (« ~ ») pour la cible du flood et pour les rangs juste au-dessus d’eux dans la chaîne, masquée pour les autres. Détail des troupes réservé à l’attaquant et aux chefs.'));
   root.replaceChildren(...body);
   clearInterval(clock);clock=setInterval(()=>{const now=Date.now()/1000-offset;for(const node of root.querySelectorAll('.pm-left'))node.textContent=left(Number(node.dataset.at)-now);if(isToday)for(const chip of root.querySelectorAll('.pm-item[data-at]'))chip.classList.toggle('is-past',Number(chip.dataset.at)<=now);
    // A new hour starts: the hour just ended joins the folded ones.

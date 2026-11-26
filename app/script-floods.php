@@ -41,7 +41,7 @@ function scriptFloods(PDO $p,PDO $game,array $actor,array $b):array {
  $q=$p->prepare("INSERT INTO bot_flood_batches(commande_id,payload_hash,response) VALUES (?,?,'{}')");$q->execute([$command,hash('sha256',floodJson($f))]);
  $q=$p->prepare('INSERT INTO floods(commande_id,ordinal,sender_id,sender_pseudo,sender_discord,target_id,target_pseudo,target_discord,location,troops,arrival_at,captured_at) VALUES (?,0,?,?,?,?,?,?,?,?,?,?) RETURNING id::text');
  $q->execute([$command,$member['id'],$member['pseudo'],$member['discord'],$r['target_id'],$r['pseudo'],$r['target_discord'],$r['location'],$r['troops'],$r['arrival_at'],$b['captured_at']]);$id=$q->fetchColumn();
- $out=['ok'=>true,'floods'=>[$r+['id'=>$id,'sender_pseudo'=>$member['pseudo']]]];
+ $out=['ok'=>true,'floods'=>[$r+['id'=>$id,'sender_pseudo'=>$member['pseudo'],'arrival_target'=>floodTargetArrival($r)]]];
  $q=$p->prepare('UPDATE bot_flood_batches SET response=?::jsonb WHERE commande_id=?');$q->execute([floodJson($out),$command]);
  $q=$p->prepare('INSERT INTO script_flood_links(sender_id,game_id,flood_id) VALUES(?,?,?)');$q->execute([$member['id'],$f['game_id'],$id]);
  scriptConvoyEvent($p,'flood',$out);$p->commit();return ['state'=>'declared','id'=>$id];
