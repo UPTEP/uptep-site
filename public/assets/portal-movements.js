@@ -6,6 +6,7 @@ window.uptepMovements=(()=>{
  const fmt=n=>new Intl.NumberFormat('fr-FR').format(n);
  const paris=(ts,opts)=>new Intl.DateTimeFormat('fr-FR',{timeZone:'Europe/Paris',...opts}).format(new Date(ts*1000));
  const TYPES={flood:['Floods','Flood'],convoy:['Convois','Convoi'],hunt:['Chasses','Chasse']};
+ const NO_TIME=99;// "Sans heure" group of the hidden arrival times
  const left=seconds=>{if(seconds<=0)return 'arrivé';const d=Math.floor(seconds/86400),h=Math.floor(seconds%86400/3600),m=Math.floor(seconds%3600/60);return d?`dans ${d} j ${h} h`:h?`dans ${h} h ${String(m).padStart(2,'0')}`:`dans ${m} min`;};
  let api=null,root=null,data=null,clock=null,version=0,showEarlier=false;
  // Member filter (one or several), kept from day to day; names of selected members are remembered.
@@ -39,11 +40,13 @@ window.uptepMovements=(()=>{
   const offset=Date.now()/1000-data.now;// local clock vs server, for the countdowns
   const isToday=data.day===data.today;
   // Identical movements at the same minute share one chip "×n".
-  const hours=new Map(),counts={flood:0,convoy:0,hunt:0};
+  const hours=new Map(),counts={flood:0,convoy:0,hunt:0},dayStart=Date.parse(data.day+'T12:00:00Z')/1000;
   for(const e of data.events){
-   counts[e.type]++;const minute=paris(e.at,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'});const hour=Number(minute.slice(0,2));
+   // Hidden time (precision "hidden"): one "Sans heure" group at the end; a time rounded past midnight stays in the last hour.
+   counts[e.type]++;const untimed=e.at===null,later=!untimed&&paris(e.at,{year:'numeric',month:'2-digit',day:'2-digit'})!==paris(dayStart,{year:'numeric',month:'2-digit',day:'2-digit'});
+   const minute=untimed?'':paris(e.at,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'});const hour=untimed?NO_TIME:later?23:Number(minute.slice(0,2));
    if(!hours.has(hour))hours.set(hour,new Map());const group=hours.get(hour),key=[e.type,e.label,e.amount??'',minute].join('|');
-   if(group.has(key)){const g=group.get(key);g.count++;for(const p of e.players)if(!g.players.includes(p))g.players.push(p);}else group.set(key,{...e,minute,count:1,players:[...e.players]});
+   if(group.has(key)){const g=group.get(key);g.count++;for(const p of e.players)if(!g.players.includes(p))g.players.push(p);}else group.set(key,{...e,minute,later,count:1,players:[...e.players]});
   }
   const nav=el('div','pm-nav');
   const form=el('form','pm-date');const input=el('input');input.type='date';input.value=data.day;input.min=data.first;input.max=data.last;input.setAttribute('aria-label','Jour affiché');
@@ -75,13 +78,18 @@ window.uptepMovements=(()=>{
     // "Mes cibles" and chosen members add up; "Seulement moi" narrows both.
     const byTargets=withTargets&&!!chain&&e.type!=='convoy'&&e.players.some(p=>targetIds.has(String(p))),byMembers=selected.size>0&&e.players.some(p=>selected.has(String(p)));
     if(!shown.has(e.type)||(onlyMe&&!e.players.includes(data.me))||((withTargets&&chain)||selected.size?!(byTargets||byMembers):false))continue;visible++;n++;
-    const chip=el('div','pm-item is-'+e.type+(isToday&&e.at<=data.now?' is-past':''));chip.tabIndex=0;const tipId='pm-tip-'+n;chip.setAttribute('aria-describedby',tipId);chip.dataset.at=e.at;
-    chip.append(el('span','pm-dot is-'+e.type),el('span','pm-time',e.minute),el('span','pm-label',e.label+(e.type==='convoy'?' · '+fmt(e.amount):'')));
+    const untimed=e.at===null,approx=e.precision==='approx';
+    const chip=el('div','pm-item is-'+e.type+(!untimed&&isToday&&e.at<=data.now?' is-past':'')+(untimed?' is-hidden':approx?' is-approx':''));chip.tabIndex=0;const tipId='pm-tip-'+n;chip.setAttribute('aria-describedby',tipId);if(!untimed)chip.dataset.at=e.at;
+    chip.append(el('span','pm-dot is-'+e.type),el('span','pm-time',untimed?'—':(approx?'~':'')+e.minute+(e.later?' (+1 j)':'')),el('span','pm-label',e.label+(e.type==='convoy'?' · '+fmt(e.amount):'')));
     if(e.count>1)chip.append(el('span','pm-times','×'+e.count));
     const tip=el('span','pm-tip');tip.id=tipId;tip.setAttribute('role','tooltip');
-    tip.append(el('strong','',TYPES[e.type][1]+' · arrivée le '+paris(e.at,{day:'2-digit',month:'2-digit'})+' à '+e.minute));
-    const remaining=el('span','pm-left',left(e.at-(Date.now()/1000-offset)));remaining.dataset.at=e.at;tip.append(remaining);
     const row=(k,v)=>{const r=el('span','pm-row');r.append(el('span','',k),el('span','',v));tip.append(r);};
+    if(untimed){tip.append(el('strong','',TYPES[e.type][1]+' · heure masquée'));row('Heure','réservée aux joueurs concernés et aux rangs juste au-dessus');}
+    else{
+     tip.append(el('strong','',TYPES[e.type][1]+' · arrivée '+(approx?'vers':'le')+' '+paris(e.at,{day:'2-digit',month:'2-digit'})+' à '+e.minute));
+     const remaining=el('span','pm-left',left(e.at-(Date.now()/1000-offset)));remaining.dataset.at=e.at;tip.append(remaining);
+     if(approx)row('Heure','arrondie '+(data.round||'à l’heure supérieure'));
+    }
     if(e.count>1)row(e.type==='flood'?'Floods identiques':e.type==='hunt'?'Chasses identiques':'Convois identiques',String(e.count)+(e.type==='hunt'?' · '+fmt(e.amount*e.count)+' cm² au total':''));
     for(const [k,v] of e.details)row(k,v);
     chip.append(tip);items.append(chip);
@@ -89,7 +97,7 @@ window.uptepMovements=(()=>{
    }
    if(!items.childElementCount)continue;
    if(hour<currentHour){folded+=items.childElementCount;foldedHours++;if(!showEarlier){visible-=items.childElementCount;continue;}}
-   const li=el('li','pm-hour');li.append(el('span','pm-hour-label',String(hour).padStart(2,'0')+' h'),items);list.append(li);
+   const li=el('li','pm-hour'+(hour===NO_TIME?' is-untimed':''));li.append(el('span','pm-hour-label',hour===NO_TIME?'Sans heure':String(hour).padStart(2,'0')+' h'),items);list.append(li);
   }
   const people=new Map();for(const e of data.events)for(const [pid,name] of e.people||[]){const id=String(pid);names.set(id,name);people.set(id,(people.get(id)||0)+1);}
   for(const id of selected)if(!people.has(id))people.set(id,0);
@@ -111,9 +119,9 @@ window.uptepMovements=(()=>{
   if(!data.events.length)body.push(el('p','pm-empty',data.day<data.today?'Aucune arrivée enregistrée ce jour-là.':'Aucune arrivée prévue ce jour-là pour le moment.'));
   else if(!visible)body.push(el('p','pm-empty',folded&&!showEarlier?'Plus aucune arrivée prévue pour le reste de la journée.':'Aucun mouvement pour ces filtres.'));
   else body.push(list);
-  body.push(el('p','pm-note','Floods et convois déclarés, chasses relevées par UPTEP+ ou déclarées sur Discord. Heures de Paris ; ce ne sont pas des confirmations du jeu.'));
+  body.push(el('p','pm-note','Floods et convois déclarés, chasses relevées par UPTEP+ ou déclarées sur Discord. Heures de Paris ; ce ne sont pas des confirmations du jeu. Chasses et floods à venir : heure exacte pour les joueurs concernés et les chefs, arrondie (« ~ ») pour les rangs juste au-dessus d’eux dans la chaîne, masquée pour les autres. Détail des troupes réservé à l’attaquant et aux chefs.'));
   root.replaceChildren(...body);
-  clearInterval(clock);clock=setInterval(()=>{const now=Date.now()/1000-offset;for(const node of root.querySelectorAll('.pm-left'))node.textContent=left(Number(node.dataset.at)-now);if(isToday)for(const chip of root.querySelectorAll('.pm-item'))chip.classList.toggle('is-past',Number(chip.dataset.at)<=now);
+  clearInterval(clock);clock=setInterval(()=>{const now=Date.now()/1000-offset;for(const node of root.querySelectorAll('.pm-left'))node.textContent=left(Number(node.dataset.at)-now);if(isToday)for(const chip of root.querySelectorAll('.pm-item[data-at]'))chip.classList.toggle('is-past',Number(chip.dataset.at)<=now);
    // A new hour starts: the hour just ended joins the folded ones.
    if(isToday&&parseInt(paris(now,{hour:'2-digit',hourCycle:'h23'}),10)!==currentHour){data.now=Math.floor(now);render();}},30000);
  }

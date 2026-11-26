@@ -40,10 +40,26 @@ function floodCreate(PDO $p,PDO $game,array $b): array {
  }catch(Throwable $e){if($p->inTransaction())$p->rollBack();throw $e;}
 }
 function floodList(PDO $p,PDO $game,array $b): array {
+ // Times and troops as the member may see them (movement-privacy.php): the time exact, rounded up or hidden,
+ // the troop detail for the sender and the chefs, the total for the others. Ordered by the shown time,
+ // hidden ones last by target, so that their place does not tell their time.
+ require_once __DIR__.'/movement-privacy.php';
  $actor=botActor($p,$game,botNumber($b['discord_id']??null,true),false);$scope=$b['scope']??'all';if(!in_array($scope,['all','self'],true))throw new DomainException('Liste invalide.',422);
  $page=botNumber($b['page']??'1',true);if((int)$page>100000)throw new DomainException('Page invalide.',422);
  $where='arrival_at>now()';$params=[];if($scope==='self'){$where.=' AND target_id=?';$params[]=$actor['id'];}
- $q=$p->prepare('SELECT count(*) FROM floods WHERE '.$where);$q->execute($params);$total=(int)$q->fetchColumn();$pages=max(1,(int)ceil($total/5));$page=min((int)$page,$pages);
- $q=$p->prepare('SELECT id::text,sender_pseudo,target_pseudo AS pseudo,location,troops,arrival_at FROM floods WHERE '.$where.' ORDER BY arrival_at,id LIMIT 5 OFFSET '.(($page-1)*5));$q->execute($params);
- return ['ok'=>true,'floods'=>$q->fetchAll(PDO::FETCH_ASSOC),'total'=>$total,'page'=>$page,'pages'=>$pages];
+ $q=$p->prepare('SELECT id::text,sender_id::text,sender_pseudo,target_id::text,target_pseudo AS pseudo,location,troops,arrival_at FROM floods WHERE '.$where.' ORDER BY arrival_at,id');$q->execute($params);
+ $rights=movesViewer($actor['id']);$now=time();$floods=[];
+ foreach($q->fetchAll(PDO::FETCH_ASSOC) as $r){
+  [$precision,$at]=movesArrival($rights,(new DateTimeImmutable($r['arrival_at']))->getTimestamp(),[$r['sender_id'],$r['target_id']],$now);
+  $known=trim((string)$r['troops'])!=='';$detail=$known&&movesTroopDetail($rights,$r['sender_id']);
+  $floods[]=['id'=>$r['id'],'sender_pseudo'=>$r['sender_pseudo'],'pseudo'=>$r['pseudo'],'location'=>$r['location'],
+   'troops'=>$detail?$r['troops']:null,'troops_total'=>$known?movesTroopTotal($r['troops']):null,'troops_known'=>$known,
+   'arrival_at'=>$at===null?null:gmdate('Y-m-d\TH:i:s\Z',$at),'precision'=>$precision];
+ }
+ usort($floods,static function(array $a,array $b):int{
+  if(($a['arrival_at']===null)!==($b['arrival_at']===null))return $a['arrival_at']===null?1:-1;
+  return $a['arrival_at']===null?strnatcasecmp($a['pseudo'],$b['pseudo']):strcmp($a['arrival_at'],$b['arrival_at']);
+ });
+ $total=count($floods);$pages=max(1,(int)ceil($total/5));$page=min((int)$page,$pages);
+ return ['ok'=>true,'floods'=>array_slice($floods,($page-1)*5,5),'total'=>$total,'page'=>$page,'pages'=>$pages,'round'=>movesRoundLabel()];
 }

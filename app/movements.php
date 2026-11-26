@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/bot-convoys.php';
+require_once __DIR__.'/movement-privacy.php';
 
 /* "Mouvements": the alliance's arrivals of one day — declared floods, declared convoys and hunts
  * recorded by UPTEP+ or Discord — including those already arrived. */
@@ -8,22 +9,24 @@ require_once __DIR__.'/bot-convoys.php';
 function movementsFormat(int|string $n): string { return number_format((float)$n,0,',',' '); }
 function movementsTime(string $value): int { return (new DateTimeImmutable($value))->getTimestamp(); }
 
-/** Arrivals in [from, to), sorted. Each one: type, at (timestamp), label, players (game ids), details. */
+/** Arrivals in [from, to), sorted. Each one: type, at (timestamp, rounded up for "approx", null for "hidden"),
+ * precision (movement-privacy.php), label, players (game ids), details. Hidden ones come last, by label. */
 function movementsData(DateTimeImmutable $from,DateTimeImmutable $to,?string $viewer=null): array {
-    $events=[];$range=[$from->format('c'),$to->format('c')];
+    $events=[];$range=[$from->format('c'),$to->format('c')];$rights=movesViewer($viewer);$now=time();
     $q=db()->prepare("SELECT id,sender_id::text,sender_pseudo,target_id::text,target_pseudo,location,troops,arrival_at,created_at FROM floods WHERE arrival_at>=?::timestamptz AND arrival_at<?::timestamptz ORDER BY arrival_at,id");$q->execute($range);
     foreach($q as $f){
-        $events[]=['type'=>'flood','at'=>movementsTime($f['arrival_at']),'label'=>$f['sender_pseudo'].' → '.$f['target_pseudo'],
+        [$precision,$at]=movesArrival($rights,movementsTime($f['arrival_at']),[$f['sender_id'],$f['target_id']],$now);
+        $events[]=['type'=>'flood','at'=>$at,'precision'=>$precision,'label'=>$f['sender_pseudo'].' → '.$f['target_pseudo'],
             'players'=>array_values(array_filter([$f['sender_id'],$f['target_id']])),
             'people'=>array_values(array_filter([[$f['sender_id'],$f['sender_pseudo']],$f['target_id']?[$f['target_id'],$f['target_pseudo']]:null])),
-            'details'=>['Attaquant'=>$f['sender_pseudo'],'Cible'=>$f['target_pseudo'],'Lieu'=>$f['location'],'Troupes'=>trim((string)$f['troops'])!==''?mb_strimwidth(trim((string)$f['troops']),0,160,'…'):'Non renseignées','Déclaré le'=>movementsDate($f['created_at'])]];
+            'details'=>['Attaquant'=>$f['sender_pseudo'],'Cible'=>$f['target_pseudo'],'Lieu'=>$f['location'],'Troupes'=>movesTroopText($rights,$f['troops'],$f['sender_id']),'Déclaré le'=>movementsDate($f['created_at'])]];
     }
     $q=db()->prepare("SELECT c.id,c.iddemande,c.idenvoyeur::text,c.pseudo_envoyeur,d.iddemandeur::text,d.pseudo_demandeur,c.nbpomme,c.nbmateriaux,c.date_convoi,c.date_arrivee
         FROM convois_effectues c JOIN demandes_convois d ON d.id=c.iddemande
         WHERE NOT c.annule AND c.date_arrivee>=?::timestamptz AND c.date_arrivee<?::timestamptz".botHiddenSql(db(),$viewer,'c.iddemande')." ORDER BY c.date_arrivee,c.id");$q->execute($range);
     foreach($q as $c){
         $total=(int)$c['nbpomme']+(int)$c['nbmateriaux'];
-        $events[]=['type'=>'convoy','at'=>movementsTime($c['date_arrivee']),'label'=>$c['pseudo_envoyeur'].' → '.$c['pseudo_demandeur'],'amount'=>$total,
+        $events[]=['type'=>'convoy','at'=>movementsTime($c['date_arrivee']),'precision'=>'exact','label'=>$c['pseudo_envoyeur'].' → '.$c['pseudo_demandeur'],'amount'=>$total,
             'players'=>[$c['idenvoyeur'],$c['iddemandeur']],'people'=>[[$c['idenvoyeur'],$c['pseudo_envoyeur']],[$c['iddemandeur'],$c['pseudo_demandeur']]],
             'details'=>['Expéditeur'=>$c['pseudo_envoyeur'],'Destinataire'=>$c['pseudo_demandeur'],'Nourriture'=>movementsFormat($c['nbpomme']),'Matériaux'=>movementsFormat($c['nbmateriaux']),'Parti le'=>movementsDate($c['date_convoi']),'Demande'=>'#'.$c['iddemande']]];
     }
@@ -34,11 +37,17 @@ function movementsData(DateTimeImmutable $from,DateTimeImmutable $to,?string $vi
         foreach($q->fetchAll(PDO::FETCH_ASSOC) as $r)$names[$r['player_id']]=$r['pseudo'];
         foreach($hunts as $h){
             $name=$names[$h['player_id']]??('Joueur '.$h['player_id']);
-            $events[]=['type'=>'hunt','at'=>movementsTime($h['arrival_at']),'label'=>$name.' +'.movementsFormat($h['area']).' cm²','amount'=>(int)$h['area'],
+            [$precision,$at]=movesArrival($rights,movementsTime($h['arrival_at']),[$h['player_id']],$now);
+            $events[]=['type'=>'hunt','at'=>$at,'precision'=>$precision,'label'=>$name.' +'.movementsFormat($h['area']).' cm²','amount'=>(int)$h['area'],
                 'players'=>[$h['player_id']],'people'=>[[$h['player_id'],$name]],'details'=>['Joueur'=>$name,'Surface'=>movementsFormat($h['area']).' cm²','Relevé par'=>$h['source']==='discord'?'Discord':'UPTEP+']];
         }
     }
-    usort($events,static fn($a,$b)=>$a['at']<=>$b['at']?:strcmp($a['type'],$b['type']));
+    // Hidden arrivals last, by type and label: their order must not tell their time.
+    usort($events,static function(array $a,array $b):int{
+        if(($a['at']===null)!==($b['at']===null))return $a['at']===null?1:-1;
+        if($a['at']===null)return strcmp($a['type'],$b['type'])?:strnatcasecmp($a['label'],$b['label']);
+        return ($a['at']<=>$b['at'])?:strcmp($a['type'],$b['type']);
+    });
     return $events;
 }
 function movementsDate(string $value): string { return (new DateTimeImmutable($value))->setTimezone(new DateTimeZone('Europe/Paris'))->format('d/m à H:i'); }
@@ -119,11 +128,11 @@ function scriptMovements(array $actor,array $body): array {
     $nav=static fn(DateTimeImmutable $d)=>$d<$first||$d>$last?null:['day'=>$d->format('Y-m-d'),'label'=>movementsDay($d,$today)];
     $events=array_map(static function(array $e):array{
         $details=[];foreach($e['details'] as $k=>$v)$details[]=[$k,(string)$v];
-        return ['type'=>$e['type'],'at'=>$e['at'],'label'=>$e['label'],'amount'=>$e['amount']??null,'players'=>$e['players'],'people'=>$e['people'],'details'=>$details];
+        return ['type'=>$e['type'],'at'=>$e['at'],'precision'=>$e['precision'],'label'=>$e['label'],'amount'=>$e['amount']??null,'players'=>$e['players'],'people'=>$e['people'],'details'=>$details];
     },movementsData($day,$day->modify('+1 day'),(string)$actor['game_player_id']));
     return ['day'=>$day->format('Y-m-d'),'label'=>movementsDay($day,$today),'today'=>$today->format('Y-m-d'),'first'=>$first->format('Y-m-d'),'last'=>$last->format('Y-m-d'),
         'prev'=>$nav($day->modify('-1 day')),'next'=>$nav($day->modify('+1 day')),'now'=>$now->getTimestamp(),'me'=>(string)$actor['game_player_id'],'events'=>$events,
-        'targets'=>movementsTargets((string)$actor['game_player_id']),'prefs'=>movementsPrefsWithNames((int)$actor['id'])];
+        'round'=>movesRoundLabel(),'targets'=>movementsTargets((string)$actor['game_player_id']),'prefs'=>movementsPrefsWithNames((int)$actor['id'])];
 }
 /** Saved filters plus the names of saved members, so they can be listed on a day they do not appear. */
 function movementsPrefsWithNames(int $user): array {

@@ -4,6 +4,7 @@ require '/home/uptep/private/app/bootstrap.php';
 require '/home/uptep/private/app/view.php';
 require '/home/uptep/private/app/movements.php';
 $u=requireUser();
+const MOVEMENTS_NO_TIME=99;// "Sans heure" group of the hidden arrival times
 // The page's filters are saved on the account (not while an admin previews another member).
 if(($_SERVER['REQUEST_METHOD']??'')==='POST'){
     header('Content-Type: application/json; charset=utf-8');header('Cache-Control: no-store');
@@ -34,12 +35,19 @@ if($missing){try{$q=db(true)->prepare("SELECT player_id::text,pseudo FROM player
 uasort($people,static fn($a,$b)=>strnatcasecmp($a['name'],$b['name']));
 foreach($events as $ev){
     $counts[$ev['type']]++;
-    $at=(new DateTimeImmutable('@'.$ev['at']))->setTimezone($zone);
+    // Hidden time (movement-privacy.php): one "Sans heure" group at the end. A time rounded past midnight stays in the last hour.
+    $at=$ev['at']===null?null:(new DateTimeImmutable('@'.$ev['at']))->setTimezone($zone);
+    $slot=$at===null?MOVEMENTS_NO_TIME:($at>=$next?23:(int)$at->format('G'));
     // Identical movements at the same minute (several floods or hunts launched together) share one chip "×n".
-    $key=$ev['type'].'|'.$ev['label'].'|'.($ev['amount']??'').'|'.$at->format('H:i');$hour=&$hours[(int)$at->format('G')];
+    $key=$ev['type'].'|'.$ev['label'].'|'.($ev['amount']??'').'|'.($at?$at->format('H:i'):'');$hour=&$hours[$slot];
     if(isset($hour[$key])){$hour[$key]['count']++;$hour[$key]['players']=array_values(array_unique([...$hour[$key]['players'],...$ev['players']]));}
     else $hour[$key]=$ev+['local'=>$at,'count'=>1];
     unset($hour);
+}
+// Time on a chip: "11:12", "~11:30" when rounded, "—" when hidden; "(+1 j)" past midnight.
+function movementsChipTime(array $ev,DateTimeImmutable $next): string {
+    if($ev['local']===null)return '—';
+    return ($ev['precision']==='approx'?'~':'').$ev['local']->format('H:i').($ev['local']>=$next?' (+1 j)':'');
 }
 function movementsLeft(int $seconds): string {
     if($seconds<=0)return 'arrivé';
@@ -49,7 +57,7 @@ function movementsLeft(int $seconds): string {
 $dayLink=static fn(DateTimeImmutable $d)=>'/mouvements.php'.($d==$today?'':'?jour='.$d->format('Y-m-d'));
 workspaceStart($u,'Mouvements');
 ?>
-<link rel="stylesheet" href="/assets/mouvements.css?v=9"><script src="/assets/mouvements.js?v=10" defer></script>
+<link rel="stylesheet" href="/assets/mouvements.css?v=10"><script src="/assets/mouvements.js?v=10" defer></script>
 <div class="moves-page" data-me="<?= e($me??'') ?>" data-today="<?= $day==$today?'1':'0' ?>" data-csrf="<?= e(csrf()) ?>">
 <h1>Mouvements</h1>
 <p class="admin-intro">Les arrivées de la journée pour l’alliance : floods, convois et chasses, heure par heure (heure de Paris). Survole ou touche un élément pour le détail.</p>
@@ -81,11 +89,11 @@ workspaceStart($u,'Mouvements');
 <button type="button" class="moves-earlier" data-moves-earlier hidden aria-expanded="false"></button>
 <ol class="moves-hours">
 <?php $n=0; foreach($hours as $hour=>$list): ?>
-<li class="moves-hour" data-hour="<?= (int)$hour ?>"><span class="moves-hour-label"><?= sprintf('%02d h',$hour) ?></span><div class="moves-items">
+<li class="moves-hour<?= $hour===MOVEMENTS_NO_TIME?' is-untimed':'' ?>" data-hour="<?= (int)$hour ?>"><span class="moves-hour-label"><?= $hour===MOVEMENTS_NO_TIME?'Sans heure':sprintf('%02d h',$hour) ?></span><div class="moves-items">
 <?php foreach($list as $ev): $n++; $tip='moves-tip-'.$n; ?>
-<div class="moves-item is-<?= e($ev['type']) ?><?= $day==$today&&$ev['at']<=$now->getTimestamp()?' is-past':'' ?>" tabindex="0" data-type="<?= e($ev['type']) ?>" data-at="<?= (int)$ev['at'] ?>" data-players="<?= e(implode(',',$ev['players'])) ?>" aria-describedby="<?= e($tip) ?>">
-<span class="moves-dot is-<?= e($ev['type']) ?>" aria-hidden="true"></span><span class="moves-time"><?= e($ev['local']->format('H:i')) ?></span><span class="moves-label"><?= e($ev['label']) ?><?php if($ev['type']==='convoy'): ?> · <?= e(movementsFormat($ev['amount'])) ?><?php endif; ?></span><?php if($ev['count']>1): ?><span class="moves-times">×<?= (int)$ev['count'] ?></span><?php endif; ?>
-<span class="moves-tip" role="tooltip" id="<?= e($tip) ?>"><strong><?= e($types[$ev['type']][1]) ?> · arrivée le <?= e($ev['local']->format('d/m à H:i')) ?></strong><span class="moves-left" data-at="<?= (int)$ev['at'] ?>"><?= e(movementsLeft($ev['at']-$now->getTimestamp())) ?></span><?php if($ev['count']>1): ?><span class="moves-tip-row"><span><?= e($ev['type']==='flood'?'Floods identiques':($ev['type']==='hunt'?'Chasses identiques':'Convois identiques')) ?></span><span><?= (int)$ev['count'] ?><?= $ev['type']==='hunt'?' · '.e(movementsFormat($ev['amount']*$ev['count'])).' cm² au total':'' ?></span></span><?php endif; ?>
+<div class="moves-item is-<?= e($ev['type']) ?><?= $day==$today&&$ev['at']!==null&&$ev['at']<=$now->getTimestamp()?' is-past':'' ?><?= $ev['precision']!=='exact'?' is-'.e($ev['precision']):'' ?>" tabindex="0" data-type="<?= e($ev['type']) ?>"<?= $ev['at']!==null?' data-at="'.(int)$ev['at'].'"':'' ?> data-players="<?= e(implode(',',$ev['players'])) ?>" aria-describedby="<?= e($tip) ?>">
+<span class="moves-dot is-<?= e($ev['type']) ?>" aria-hidden="true"></span><span class="moves-time"><?= e(movementsChipTime($ev,$next)) ?></span><span class="moves-label"><?= e($ev['label']) ?><?php if($ev['type']==='convoy'): ?> · <?= e(movementsFormat($ev['amount'])) ?><?php endif; ?></span><?php if($ev['count']>1): ?><span class="moves-times">×<?= (int)$ev['count'] ?></span><?php endif; ?>
+<span class="moves-tip" role="tooltip" id="<?= e($tip) ?>"><?php if($ev['local']===null): ?><strong><?= e($types[$ev['type']][1]) ?> · heure masquée</strong><span class="moves-tip-row"><span>Heure</span><span>réservée aux joueurs concernés et à leurs <?= MOVES_VISIBLE_LEVELS ?> rangs au-dessus</span></span><?php else: ?><strong><?= e($types[$ev['type']][1]) ?> · arrivée <?= $ev['precision']==='approx'?'vers':'le' ?> <?= e($ev['local']->format('d/m à H:i')) ?></strong><span class="moves-left" data-at="<?= (int)$ev['at'] ?>"><?= e(movementsLeft($ev['at']-$now->getTimestamp())) ?></span><?php if($ev['precision']==='approx'): ?><span class="moves-tip-row"><span>Heure</span><span>arrondie <?= e(movesRoundLabel()) ?></span></span><?php endif; ?><?php endif; ?><?php if($ev['count']>1): ?><span class="moves-tip-row"><span><?= e($ev['type']==='flood'?'Floods identiques':($ev['type']==='hunt'?'Chasses identiques':'Convois identiques')) ?></span><span><?= (int)$ev['count'] ?><?= $ev['type']==='hunt'?' · '.e(movementsFormat($ev['amount']*$ev['count'])).' cm² au total':'' ?></span></span><?php endif; ?>
 <?php foreach($ev['details'] as $label=>$value): ?><span class="moves-tip-row"><span><?= e($label) ?></span><span><?= e((string)$value) ?></span></span><?php endforeach; ?></span>
 </div>
 <?php endforeach; ?>
@@ -94,7 +102,7 @@ workspaceStart($u,'Mouvements');
 </ol>
 <p class="moves-empty" data-moves-none hidden>Aucun mouvement pour ces filtres.</p>
 <?php endif; ?>
-<p class="moves-note">Floods et convois déclarés (bot, site, UPTEP+), chasses relevées par UPTEP+ ou déclarées sur Discord. Les convois et chasses annulés ne sont pas affichés. Les heures sont celles déclarées : ce ne sont pas des confirmations du jeu.</p>
+<p class="moves-note">Floods et convois déclarés (bot, site, UPTEP+), chasses relevées par UPTEP+ ou déclarées sur Discord. Les convois et chasses annulés ne sont pas affichés. Les heures sont celles déclarées : ce ne sont pas des confirmations du jeu.<br>Chasses et floods à venir : heure exacte pour les joueurs concernés et les chefs, arrondie <?= e(movesRoundLabel()) ?> (« ~ ») pour les <?= MOVES_VISIBLE_LEVELS ?> rangs au-dessus d’eux dans la chaîne, masquée pour les autres. Le détail des troupes d’un flood est réservé à son attaquant et aux chefs.</p>
 <?php endif; ?>
 </div>
 <?php workspaceEnd(); ?>
