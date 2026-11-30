@@ -48,11 +48,15 @@ function scriptConvoyCurrentColonyLevels(PDO $p):array {
  $levels=[];foreach($rows as $row)$levels[$row['player_id']]=$row['level'];return $levels;
 }
 function scriptConvoyColonyHistory(PDO $p,PDO $game,string $id,string $anchor,string $now,bool $assumeBase=true):array {
+ // One index lookup per export (partial UPTEP index, then player): an OR made PostgreSQL scan the whole history.
  $q=$game->prepare("WITH exports AS MATERIALIZED (
  SELECT DISTINCT ON(export_version) id,exported_at FROM historique_exports WHERE server='s5' AND export_type='players' AND exported_at<=?::timestamptz AT TIME ZONE 'UTC' ORDER BY export_version,id DESC
  ), seed AS (SELECT * FROM exports WHERE exported_at<=?::timestamptz AT TIME ZONE 'UTC' ORDER BY exported_at DESC LIMIT 1), chosen AS (
  SELECT * FROM seed UNION ALL SELECT * FROM exports WHERE exported_at>?::timestamptz AT TIME ZONE 'UTC')
- SELECT e.id,e.exported_at AT TIME ZONE 'UTC' AS observed_at,h.player_id::text,h.field::text,h.master_player_id::text,h.alliance_tag FROM chosen e JOIN historique_players h ON h.export_id=e.id WHERE upper(h.alliance_tag)='UPTEP' OR h.player_id=? ORDER BY e.exported_at,e.id,h.player_id");
+ SELECT e.id,e.exported_at AT TIME ZONE 'UTC' AS observed_at,h.player_id::text,h.field::text,h.master_player_id::text,h.alliance_tag FROM chosen e CROSS JOIN LATERAL (
+ SELECT player_id,field,master_player_id,alliance_tag FROM historique_players WHERE export_id=e.id AND upper(alliance_tag)='UPTEP'
+ UNION ALL SELECT player_id,field,master_player_id,alliance_tag FROM historique_players WHERE export_id=e.id AND player_id=? AND upper(alliance_tag) IS DISTINCT FROM 'UPTEP'
+ ) h ORDER BY e.exported_at,e.id,h.player_id");
  $q->execute([$now,$anchor,$anchor,$id]);$snapshots=[];
  foreach($q->fetchAll(PDO::FETCH_ASSOC) as $row){$key=$row['id'];$snapshots[$key]['observed_at']=$row['observed_at'];$snapshots[$key]['players'][$row['player_id']]=array_intersect_key($row,array_flip(['field','master_player_id','alliance_tag']));}
  $q=$p->prepare("WITH observations AS MATERIALIZED (

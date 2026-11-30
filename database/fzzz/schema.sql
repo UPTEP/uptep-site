@@ -313,6 +313,13 @@ CREATE INDEX historique_players_idx_history_player ON public.historique_players 
 
 
 --
+-- Name: historique_players_idx_uptep_export; Type: INDEX; Schema: public; Owner: uptep
+--
+
+CREATE INDEX historique_players_idx_uptep_export ON public.historique_players USING btree (export_id, player_id) WHERE (upper((alliance_tag)::text) = 'UPTEP'::text);
+
+
+--
 -- Name: players_idx_players_alliance; Type: INDEX; Schema: public; Owner: uptep
 --
 
