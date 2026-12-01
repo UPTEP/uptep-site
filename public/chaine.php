@@ -5,7 +5,7 @@ require '/home/uptep/private/app/view.php';
 require '/home/uptep/private/app/chaine.php';
 require '/home/uptep/private/app/chaine-focus.php';
 require '/home/uptep/private/app/map-view.php';
-$u=requireUser();$canEdit=(bool)$u['is_chaine'];$error='';$unavailable=false;
+$u=requireUser();$canEdit=(bool)$u['is_chaine'];$error='';$unavailable=false;$drafts=[];
 $success=$_SESSION['chaine_saved']??false;unset($_SESSION['chaine_saved']);
 if ($_SERVER['REQUEST_METHOD']==='POST') {
     if (!$canEdit) {http_response_code(403);$error='Le droit chaine est nécessaire pour modifier ce tableau.';}
@@ -21,15 +21,13 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
         catch(Throwable $ex){error_log('UPTEP chaine delete: '.$ex->getMessage());http_response_code(503);$error='Suppression impossible pour le moment. Réessaie dans quelques instants.';}
     }
     else {
-        $id=filter_var(post('player_id'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
-        $version=filter_var(post('version'),FILTER_VALIDATE_INT,['options'=>['min_range'=>0]]);
-        $order=post('sort_order')===''?null:filter_var(post('sort_order'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>999999]]);
-        if ($id===false || $version===false || $order===false || !isset($_POST['grade'],$_POST['sort_order']) || !is_string($_POST['grade']) || !is_string($_POST['sort_order'])) {http_response_code(422);$error='Choisis un grade et un ordre entier entre 1 et 999 999, ou laisse l’ordre vide.';}
+        $submitted=is_array($_POST['rows']??null)?$_POST['rows']:null;$changes=$submitted===null?null:chaineChanges($submitted);
+        if($submitted!==null)$drafts=chaineDrafts($submitted);
+        if ($changes===null) {http_response_code(422);$error='Choisis un grade et un ordre entier entre 1 et 999 999, ou laisse l’ordre vide. Rien n’a été enregistré.';}
         else try {
-            saveChaine($u,$id,$version,post('grade'),$order);
-            $_SESSION['chaine_saved']=true;redirect('/chaine.php');
+            $_SESSION['chaine_saved']=saveChaineRows($u,$changes);redirect('/chaine.php');
         } catch(DomainException $ex) {http_response_code($ex->getCode());$error=$ex->getMessage();}
-        catch(Throwable $ex) {error_log('UPTEP chaine save: '.$ex->getMessage());http_response_code(503);$error='Enregistrement impossible pour le moment. Réessaie dans quelques instants.';}
+        catch(Throwable $ex) {error_log('UPTEP chaine save: '.$ex->getMessage());http_response_code(503);$error='Enregistrement interrompu. Les lignes encore signalées comme modifiées ne sont pas enregistrées : réessaie dans quelques instants.';}
     }
 }
 $players=[];$departed=[];$latest='';$movements=[];$focus=['self'=>null,'targets'=>[],'reason'=>'unlinked'];
@@ -58,7 +56,11 @@ workspaceStart($u,'chaine');
 ?>
 <div class="chaine-page"><h1>chaine</h1><p class="admin-intro">Les membres UPTEP et leur place dans la chaîne.</p>
 <?php if($error): ?><div class="form-error" role="alert"><?= e($error) ?></div><?php endif; ?>
-<?php if($success): ?><div class="admin-success" role="status"><?= $success==='deleted'?'Le membre a été supprimé de la base chaîne.':'Le grade et l’ordre ont été enregistrés.' ?></div><?php endif; ?>
+<?php if($success==='deleted'): ?><div class="admin-success" role="status">Le membre a été supprimé de la base chaîne.</div>
+<?php elseif(is_array($success)): ?>
+<?php if($success['saved']>0 || !$success['rejected']): ?><div class="admin-success" role="status"><?= $success['saved']===0?'Aucune modification à enregistrer.':($success['saved']===1?'1 modification enregistrée.':$success['saved'].' modifications enregistrées.') ?></div><?php endif; ?>
+<?php if($success['rejected']): ?><div class="form-error" role="alert">Non enregistré (ligne modifiée entre-temps ou joueur absent du dernier relevé) : <?= e(implode(', ',$success['rejected'])) ?>. Vérifie les valeurs actualisées avant de réessayer.</div><?php endif; ?>
+<?php endif; ?>
 <?php if($unavailable): ?><div class="form-error" role="alert">Les dernières informations du jeu sont momentanément indisponibles. Réessaie dans quelques instants.</div>
 <?php else: ?>
 <div class="chaine-personal-note">
@@ -90,17 +92,19 @@ foreach($players as $player){
 <?php foreach($groups as $group=>$tablePlayers): $outside=$group==='outside'; ?>
 <section class="users-panel" aria-labelledby="chaine-title-<?= e($group) ?>"><div class="users-panel-heading"><h2 id="chaine-title-<?= e($group) ?>"><?= $outside?'Hors chaîne':'UPTEP · Serveur 5' ?></h2><span class="user-count"><?= count($tablePlayers) ?> membres</span><?php if($latest): ?><span class="chaine-updated">Dernier relevé : <?= e(chaineDate($latest)) ?> <span>(Paris)</span></span><?php endif; ?></div>
 <?php if(!$tablePlayers): ?><p class="chaine-empty"><?= $outside?'Aucun membre hors chaîne.':'Aucun membre dans la chaîne.' ?></p><?php else: ?>
-<div class="users-scroll" role="region" aria-label="<?= $outside?'Membres hors chaîne':'Membres et grades de la chaîne' ?>" tabindex="0"><table class="users-table chaine-table" data-chaine-group="<?= e($group) ?>"><thead><tr><th scope="col" aria-sort="none"><button class="table-sort" type="button" data-sort="player">Joueur<span class="sort-arrow" aria-hidden="true"></span></button></th><th scope="col" aria-sort="none"><button class="table-sort" type="button" data-sort="field">Terrain de chasse<span class="sort-arrow" aria-hidden="true"></span></button></th><th scope="col" aria-sort="ascending"><button class="table-sort" type="button" data-sort="grade">Grade de chaîne<span class="sort-arrow" aria-hidden="true"></span></button></th><th scope="col" aria-sort="none"><button class="table-sort" type="button" data-sort="movement">Position<span class="sort-arrow" aria-hidden="true"></span></button></th><?php if($canEdit): ?><th scope="col" aria-sort="none"><button class="table-sort" type="button" data-sort="order">Ordre<span class="sort-arrow" aria-hidden="true"></span></button></th><th scope="col"><span class="sr-only">Enregistrer</span></th><?php endif; ?></tr></thead><tbody>
-<?php foreach($tablePlayers as $player): $form='player-'.$player['player_id']; $movement=$movements[(string)$player['player_id']]; $isSelf=$focus['self']===(int)$player['player_id']; $isTarget=in_array((int)$player['player_id'],$focus['targets'],true); ?>
+<div class="users-scroll" role="region" aria-label="<?= $outside?'Membres hors chaîne':'Membres et grades de la chaîne' ?>" tabindex="0"><table class="users-table chaine-table" data-chaine-group="<?= e($group) ?>"><thead><tr><th scope="col" aria-sort="none"><button class="table-sort" type="button" data-sort="player">Joueur<span class="sort-arrow" aria-hidden="true"></span></button></th><th scope="col" aria-sort="none"><button class="table-sort" type="button" data-sort="field">Terrain de chasse<span class="sort-arrow" aria-hidden="true"></span></button></th><th scope="col" aria-sort="ascending"><button class="table-sort" type="button" data-sort="grade">Grade de chaîne<span class="sort-arrow" aria-hidden="true"></span></button></th><th scope="col" aria-sort="none"><button class="table-sort" type="button" data-sort="movement">Position<span class="sort-arrow" aria-hidden="true"></span></button></th><?php if($canEdit): ?><th scope="col" aria-sort="none"><button class="table-sort" type="button" data-sort="order">Ordre<span class="sort-arrow" aria-hidden="true"></span></button></th><?php endif; ?></tr></thead><tbody>
+<?php foreach($tablePlayers as $player): $row='rows['.(int)$player['player_id'].']'; $base=chaineBase($player); $draft=$drafts[(int)$player['player_id']]??null; if(($draft['base']??null)!==$base)$draft=null; $editGrade=$draft['grade']??$player['chaine_grade']??''; $editOrder=$draft['order']??(string)($player['sort_order']??''); $movement=$movements[(string)$player['player_id']]; $isSelf=$focus['self']===(int)$player['player_id']; $isTarget=in_array((int)$player['player_id'],$focus['targets'],true); ?>
 <tr class="<?= $isSelf?'is-self':($isTarget?'is-target':'') ?>" data-movement="<?= e($movement['sort']) ?>" data-player-id="<?= (int)$player['player_id'] ?>" data-player="<?= e($player['pseudo']) ?>" data-field="<?= (int)$player['field'] ?>" data-grade="<?= e($player['chaine_grade']??'') ?>" data-order="<?= e((string)($player['sort_order']??'')) ?>" title="<?= e('Relevé du '.chaineDate($player['export_version'])) ?>"><th scope="row"><span class="user-display-name"><?= e($player['pseudo']) ?><?php if($isSelf): ?><span class="personal-badge">Vous</span><?php elseif($isTarget): ?><span class="personal-badge">À portée</span><?php endif; ?></span><?php if($player['on_holiday'] || $player['is_banned']): ?><span class="user-identifier"><?= e(implode(' · ',array_filter([$player['on_holiday']?'Vacances':null,$player['is_banned']?'Banni':null]))) ?></span><?php endif; ?></th><td class="chaine-field"><?= number_format((int)$player['field'],0,',',' ') ?></td>
 <?php if($canEdit): ?>
-<td><select data-grade="<?= e($player['chaine_grade']??'') ?>" class="chaine-grade" name="grade" form="<?= e($form) ?>" aria-label="<?= e('Grade de chaîne de '.$player['pseudo']) ?>"><option value="">Non attribué</option><?php foreach(CHAINE_GRADES as $grade): ?><option value="<?= e($grade) ?>" <?= $player['chaine_grade']===$grade?'selected':'' ?>><?= e($grade) ?></option><?php endforeach; ?></select></td>
+<td><select data-grade="<?= e($editGrade) ?>" class="chaine-grade" name="<?= e($row) ?>[grade]" form="chaine-form" autocomplete="off" aria-label="<?= e('Grade de chaîne de '.$player['pseudo']) ?>"><option value="">Non attribué</option><?php foreach(CHAINE_GRADES as $grade): ?><option value="<?= e($grade) ?>" <?= $editGrade===$grade?'selected':'' ?>><?= e($grade) ?></option><?php endforeach; ?></select></td>
 <td><span class="chain-move chain-move-<?= e($movement['kind']) ?>" role="img" aria-label="<?= e($movement['label']) ?>" title="<?= e($movement['label']) ?>"><span aria-hidden="true"><?= e($movement['symbol']) ?></span></span></td>
-<td><input class="chaine-order" type="number" name="sort_order" min="1" max="999999" step="1" placeholder="—" value="<?= e((string)($player['sort_order']??'')) ?>" form="<?= e($form) ?>" aria-label="<?= e('Ordre de '.$player['pseudo']) ?>"></td>
-<td><form id="<?= e($form) ?>" action="/chaine.php" method="post"><input type="hidden" name="csrf" value="<?= e(csrf()) ?>"><input type="hidden" name="player_id" value="<?= (int)$player['player_id'] ?>"><input type="hidden" name="version" value="<?= (int)$player['version'] ?>"><button class="save-user" type="submit" aria-label="<?= e('Enregistrer '.$player['pseudo']) ?>">Enregistrer</button></form></td>
+<td><input class="chaine-order" type="number" name="<?= e($row) ?>[sort_order]" min="1" max="999999" step="1" placeholder="—" value="<?= e($editOrder) ?>" form="chaine-form" autocomplete="off" aria-label="<?= e('Ordre de '.$player['pseudo']) ?>"><input type="hidden" name="<?= e($row) ?>[base]" value="<?= e($base) ?>" form="chaine-form" autocomplete="off"></td>
 <?php else: ?><td><span data-grade="<?= e($player['chaine_grade']??'') ?>" class="chaine-badge <?= $player['chaine_grade']===null?'is-unassigned':'' ?>"><?= e($player['chaine_grade']??'Non attribué') ?><?php if($player['sort_order']!==null): ?><span class="chaine-badge-order"> · <?= (int)$player['sort_order'] ?></span><?php endif; ?></span></td><td><span class="chain-move chain-move-<?= e($movement['kind']) ?>" role="img" aria-label="<?= e($movement['label']) ?>" title="<?= e($movement['label']) ?>"><span aria-hidden="true"><?= e($movement['symbol']) ?></span></span></td><?php endif; ?>
 </tr><?php endforeach; ?></tbody></table></div><?php endif; ?>
 <span class="sr-only" data-sort-status aria-live="polite"></span></section><?php if($group==='main')echo $mapSection; ?><?php endforeach; ?>
+<?php if($canEdit && $players): // One form for both tables; every field points to it with form="chaine-form". ?>
+<form id="chaine-form" class="chaine-save" action="/chaine.php" method="post" autocomplete="off"><input type="hidden" name="csrf" value="<?= e(csrf()) ?>"><span class="chaine-save-status" data-save-status role="status"></span><button class="save-user" type="submit">Enregistrer tout</button></form>
+<?php endif; ?>
 <section class="users-panel" aria-labelledby="departed-title"><div class="users-panel-heading"><h2 id="departed-title">Membres ayant quitté l’alliance</h2><span class="user-count"><?= count($departed) ?> membres</span></div>
 <p class="users-help">Présents dans la base chaîne, mais absents des membres UPTEP du dernier relevé. La suppression retire uniquement leur fiche de la chaîne.</p>
 <?php if(!$departed): ?><p class="chaine-empty">Aucun ancien membre à retirer.</p><?php else: ?>

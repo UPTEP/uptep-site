@@ -89,3 +89,9 @@
 /* Launch board: overdue confirmations in red, convoys still on the way muted. */
 .convoy-launch-table td{vertical-align:top}.convoy-launch-table small{color:#617987}.convoy-launch-late{color:#b3261e;font-weight:700}.convoy-launch-transit{color:#617987;font-style:italic}
 .convoy-launch-table td:nth-child(4){white-space:nowrap}
+
+/* Chaine page: one save bar for every edited row, kept in view while scrolling the tables. */
+.chaine-save{position:sticky;bottom:0;z-index:5;display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px 16px;margin:16px 0 24px;padding:12px 18px;background:#fffefd;border:1px solid #dfe4e2;border-radius:9px;box-shadow:0 -4px 16px #183d4e14}
+.chaine-save-status{margin-right:auto;font-size:13px;color:#687b85}.chaine-save.is-dirty .chaine-save-status{color:#705000;font-weight:700}
+.chaine-save .save-user:disabled{opacity:.5;cursor:default;filter:none}
+.chaine-table tbody tr.is-dirty>*{background:#fff8e1}.chaine-table tbody tr.is-dirty .chaine-order{border-color:#dbab39}

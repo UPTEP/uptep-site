@@ -9,14 +9,16 @@ try{
  assert.ok((await r.$eval('.chaine-updated',e=>e.textContent)).includes('Dernier relevé'));
  const p=await login(editor);assert.ok(await p.$('.chaine-grade'));
  assert.deepEqual(await p.$$eval('.chaine-grade option',es=>es.slice(0,6).map(e=>e.textContent)),['Non attribué','Grenier','Passeur','Chasseur','A flooder','Ne pas toucher']);
- const state=await p.$$eval('.chaine-table tbody tr',rows=>rows.map(row=>({id:row.dataset.playerId,version:row.querySelector('[name=version]').value})).find(r=>r.version==='0'));
- assert.ok(state,'Expected unassigned member for unchanged-value save test');
- const forged=await r.evaluate(async id=>(await fetch('/chaine.php',{method:'POST',body:new URLSearchParams({csrf:document.querySelector('[name=csrf]').value,player_id:id,version:'0',grade:'Grenier',sort_order:'1'})})).status,state.id);assert.equal(forged,403);
+ const state=await p.$$eval('.chaine-table tbody tr',rows=>rows.map(row=>({id:row.dataset.playerId,base:row.querySelector('[name$="[base]"]').value})).find(r=>r.base==='0||'));
+ assert.ok(state,'Expected unassigned member');
+ const forged=await r.evaluate(async id=>(await fetch('/chaine.php',{method:'POST',body:new URLSearchParams({csrf:document.querySelector('[name=csrf]').value,[`rows[${id}][base]`]:'0||',[`rows[${id}][grade]`]:'Grenier',[`rows[${id}][sort_order]`]:'1'})})).status,state.id);assert.equal(forged,403);
  const csrf=await p.$eval('[name=csrf]',e=>e.value);
- const bad=await p.evaluate(async({id,csrf})=>(await fetch('/chaine.php',{method:'POST',body:new URLSearchParams({csrf,player_id:id,version:'0',grade:'invalide',sort_order:'1'})})).status,{id:state.id,csrf});assert.equal(bad,422);
- const badCsrf=await p.evaluate(async id=>(await fetch('/chaine.php',{method:'POST',body:new URLSearchParams({csrf:'invalid',player_id:id,version:'0',grade:'',sort_order:''})})).status,state.id);assert.equal(badCsrf,403);
- await Promise.all([p.waitForNavigation({waitUntil:'networkidle0'}),p.click(`#player-${state.id} button`)]);assert.ok(await p.$('[role=status]'));assert.equal(await p.$eval(`#player-${state.id} [name=version]`,e=>e.value),'1');
- console.log('OK: liste FZZZ, lecture pour tous les comptes, édition réservée à chaine, validation serveur/CSRF et enregistrement du formulaire.');
+ const bad=await p.evaluate(async({id,csrf})=>(await fetch('/chaine.php',{method:'POST',body:new URLSearchParams({csrf,[`rows[${id}][base]`]:'0||',[`rows[${id}][grade]`]:'invalide',[`rows[${id}][sort_order]`]:'1'})})).status,{id:state.id,csrf});assert.equal(bad,422);
+ const badCsrf=await p.evaluate(async id=>(await fetch('/chaine.php',{method:'POST',body:new URLSearchParams({csrf:'invalid',[`rows[${id}][base]`]:'0||',[`rows[${id}][grade]`]:'',[`rows[${id}][sort_order]`]:''})})).status,state.id);assert.equal(badCsrf,403);
+ // Single save bar: idle until a row is edited, idle again once the edit is undone. Nothing is written to the real chain.
+ assert.equal(await p.$$eval('.chaine-table .save-user',es=>es.length),0);assert.equal(await p.$eval('#chaine-form button',e=>e.disabled),true);
+ const field=`tr[data-player-id="${state.id}"] .chaine-grade`;await p.select(field,'Grenier');assert.equal(await p.$eval('#chaine-form button',e=>e.disabled),false);await p.select(field,'');assert.equal(await p.$eval('#chaine-form button',e=>e.disabled),true);
+ console.log('OK: liste FZZZ, lecture pour tous les comptes, édition réservée à chaine, validation serveur/CSRF et bouton d’enregistrement unique.');
  await p.setViewport({width:1440,height:1000});await p.screenshot({path:'/root/uptep-site/previews/chaine-editor-desktop.png'});
  for(const page of [p,r])for(const width of [320,390,768,1440]){await page.setViewport({width,height:900});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`overflow ${width}`);}
  await r.screenshot({path:'/root/uptep-site/previews/chaine-reader-desktop.png'});await p.setViewport({width:390,height:844});await p.screenshot({path:'/root/uptep-site/previews/chaine-mobile.png',fullPage:true});

@@ -3,7 +3,7 @@ require '/root/uptep-site/app/chaine.php';
 function e($s){return htmlspecialchars($s,ENT_QUOTES,'UTF-8');}
 function csrf(){return 'fixture';}
 function workspaceEnd(){}
-$error='';$success=false;$unavailable=false;$latest='';
+$error='';$success=false;$unavailable=false;$drafts=[];$latest='';
 $focus=['reason'=>'unlinked','self'=>null,'targets'=>[]];
 $players=[];
 foreach(['Grenier','Hors chaîne'] as $i=>$grade)$players[]=['player_id'=>$i+1,'pseudo'=>'Joueur'.($i+1),'chaine_grade'=>$grade,'field'=>100,'sort_order'=>1,'version'=>0,'export_version'=>'202610091200','on_holiday'=>false,'is_banned'=>false];

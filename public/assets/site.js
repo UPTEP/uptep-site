@@ -59,3 +59,30 @@ document.querySelectorAll('.chaine-table').forEach(table => {
 document.querySelectorAll('.chaine-grade').forEach(select => {
   select.addEventListener('change', () => { select.dataset.grade = select.value; });
 });
+
+// Chaine page: a single save for every edited row of both tables.
+(() => {
+  const form = document.getElementById('chaine-form');
+  if (!form) return;
+  const button = form.querySelector('button[type=submit]'), status = form.querySelector('[data-save-status]');
+  const rows = [...document.querySelectorAll('.chaine-table tbody tr')];
+  let leaving = false;
+  const isDirty = row => {
+    const order = row.querySelector('.chaine-order');
+    return row.querySelector('.chaine-grade').value !== row.dataset.grade || order.validity.badInput || order.value !== row.dataset.order;
+  };
+  function refresh() {
+    let count = 0;
+    rows.forEach(row => { const dirty = isDirty(row); row.classList.toggle('is-dirty', dirty); if (dirty) count++; });
+    button.disabled = count === 0;
+    form.classList.toggle('is-dirty', count > 0);
+    status.textContent = count === 0 ? 'Aucune modification en attente.' : count === 1 ? '1 modification non enregistrée.' : `${count} modifications non enregistrées.`;
+    return count;
+  }
+  // The fields sit in the tables, outside the form element.
+  rows.forEach(row => { row.addEventListener('input', refresh); row.addEventListener('change', refresh); });
+  form.addEventListener('submit', event => { if (leaving) event.preventDefault(); else { leaving = true; status.textContent = 'Enregistrement…'; } });
+  window.addEventListener('pageshow', () => { leaving = false; refresh(); });
+  window.addEventListener('beforeunload', event => { if (!leaving && refresh() > 0) event.preventDefault(); });
+  refresh();
+})();

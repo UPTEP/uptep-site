@@ -70,6 +70,46 @@ function saveChaine(array $actor, int $playerId, int $version, string $grade, ?i
     } catch(Throwable $error) {if($p->inTransaction())$p->rollBack();throw $error;}
 }
 
+/** Saved state a row was rendered from: lets the server see which rows were edited, and detect conflicts. */
+function chaineBase(array $player): string {
+    return (int)($player['version']??0).'|'.($player['sort_order']??'').'|'.($player['chaine_grade']??'');
+}
+/** Edited rows of the submitted table as [player id => [version, grade, order]], or null if any of them is invalid. */
+function chaineChanges(array $rows): ?array {
+    $changes=[];
+    foreach($rows as $id=>$row) {
+        if(!is_int($id) || $id<1 || !is_array($row))return null;
+        foreach(['grade','sort_order','base'] as $key)if(!is_string($row[$key]??null))return null;
+        $base=explode('|',$row['base'],3);if(count($base)!==3)return null;
+        $version=filter_var($base[0],FILTER_VALIDATE_INT,['options'=>['min_range'=>0]]);if($version===false)return null;
+        if($row['grade']===$base[2] && $row['sort_order']===$base[1])continue;
+        $order=$row['sort_order']===''?null:filter_var($row['sort_order'],FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>999999]]);
+        if($order===false || ($row['grade']!=='' && !in_array($row['grade'],CHAINE_GRADES,true)))return null;
+        $changes[$id]=['version'=>$version,'grade'=>$row['grade'],'order'=>$order];
+    }
+    return $changes;
+}
+/** Submitted values to show again after a failed save, with the state they were typed against. */
+function chaineDrafts(array $rows): array {
+    $drafts=[];
+    foreach($rows as $id=>$row)if(is_array($row) && is_string($row['grade']??null) && is_string($row['sort_order']??null) && is_string($row['base']??null))
+        $drafts[$id]=['base'=>$row['base'],'grade'=>$row['grade'],'order'=>$row['sort_order']];
+    return $drafts;
+}
+/** Save each edited row on its own, so that one conflict does not discard the other edits. */
+function saveChaineRows(array $actor,array $changes): array {
+    $names=[];foreach(chainePlayers() as $player)$names[(int)$player['player_id']]=$player['pseudo'];
+    $result=['saved'=>0,'rejected'=>[]];
+    foreach($changes as $id=>$change) {
+        try {saveChaine($actor,$id,$change['version'],$change['grade'],$change['order']);$result['saved']++;}
+        catch(DomainException $error) {
+            if($error->getCode()!==409)throw $error;
+            $result['rejected'][]=$names[$id]??('Joueur #'.$id);
+        }
+    }
+    return $result;
+}
+
 /** Delete only a saved chain row whose player is no longer a current UPTEP member. */
 function deleteDepartedChaine(array $actor,int $playerId,int $version): void {
     if($playerId<1 || $version<1)throw new DomainException('Ligne invalide.',422);
