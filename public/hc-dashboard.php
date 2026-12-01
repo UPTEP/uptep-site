@@ -66,11 +66,13 @@ try{
     $details=[];
     foreach($rows as $r)$details[$r['id']]=hcDetailHtml($r,$sources,$chain[$r['id']]??null);
 }catch(Throwable $ex){error_log('UPTEP hc-dashboard read: '.$ex->getMessage());http_response_code(503);$unavailable=true;}
+// On its own: a failure here leaves the rest of the page.
+$settingsTable='';if(!$unavailable)try{$settingsTable=hcSettingsTable($rows,hcScriptSettings(db()));}catch(Throwable $ex){error_log('UPTEP hc-dashboard settings: '.$ex->getMessage());}
 $countRegistered=count(array_filter($rows,static fn($r)=>$r['registered']==='yes'));
 $countScript=count(array_filter($rows,static fn($r)=>$r['script']!==null));
 workspaceStart($u,'HC - Dashboard');
 ?>
-<link rel="stylesheet" href="/assets/hc-dashboard.css?v=9"><script src="/assets/hc-dashboard.js?v=4" defer></script>
+<link rel="stylesheet" href="/assets/hc-dashboard.css?v=10"><script src="/assets/hc-dashboard.js?v=4" defer></script>
 <div class="chaine-page hc-page"><h1>HC - Dashboard</h1><p class="admin-intro">Vue d’ensemble des membres de l’alliance, réservée aux chefs.</p>
 <?php if($unavailable): ?><div class="form-error" role="alert">Les informations sont momentanément indisponibles. Réessaie dans quelques instants.</div>
 <?php else: ?>
@@ -113,6 +115,9 @@ $sort=['grade'=>$gradeRank===false?'':(int)$gradeRank,'field'=>$r['field']??'','
 <?php foreach($cols as $key=>[,,,$default]): ?><?= preg_replace('/^<td/',$default?'<td data-col="'.e($key).'"':'<td data-col="'.e($key).'" hidden',$cell($r,$key)) ?><?php endforeach; ?>
 </tr><?php endforeach; ?>
 </tbody></table></div><span class="sr-only" data-hc-sort-status aria-live="polite"></span><?php endif; ?></section>
+<?php if($rows): ?><section class="users-panel" aria-labelledby="hc-settings-title"><div class="users-panel-heading"><h2 id="hc-settings-title">Réglages UPTEP+</h2></div>
+<p class="users-help">Ce que chaque membre a coché dans les paramètres du script. Les cinq collectes sont décochées par défaut : une case vide peut simplement n’avoir jamais été activée. Sous chaque collecte : date du dernier relevé.</p>
+<?php if($settingsTable===''): ?><p class="chaine-empty">Les réglages sont momentanément indisponibles.</p><?php else: ?><div class="users-scroll" role="region" aria-label="Réglages UPTEP+ des membres" tabindex="0"><?= $settingsTable ?></div><?php endif; ?></section><?php endif; ?>
 <?php foreach($rows as $r): ?><template id="hc-detail-<?= e($r['id']) ?>"><?= $details[$r['id']] ?></template>
 <?php endforeach; ?>
 <dialog id="hc-modal" class="hc-modal" aria-labelledby="hc-modal-title"><div class="hc-modal-head"><h2 id="hc-modal-title"></h2><button type="button" class="hc-modal-close" data-hc-close aria-label="Fermer">×</button></div><div class="hc-modal-body" id="hc-modal-body" tabindex="-1"></div></dialog>

@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__.'/stats.php';
 require_once __DIR__.'/chaine.php';
 require_once __DIR__.'/bot-convoys.php';
+require_once __DIR__.'/script-settings.php';
 
 /** Compact figure with 3 significant digits and k/M/G/T/P suffix (French decimal comma). */
 function hcCompact(int|string $value):string{
@@ -178,4 +179,45 @@ function hcDetailHtml(array $row,array $src,?array $chain):string{
         $html.=hcSection($heading,$body.'</tbody></table>',(string)count($list));
     }
     return $html;
+}
+
+/* ---- UPTEP+ options of the members ---- */
+/** Short headers, collections first: option => [header, key of its last reading or null]. Full names in the tooltips. */
+const HC_SETTINGS=[
+    'Collectes'=>['economy'=>['Ressources','resources_synced_at'],'army'=>['Armée','army_synced_at'],'buildings'=>['Bâtiments','buildings_synced_at'],'research'=>['Labo','research_synced_at'],'hunts'=>['Chasses','hunts_synced_at']],
+    'Affichage'=>['convoys'=>['Convois',null],'floodDeclarations'=>['Décl. floods',null],'multiflood'=>['Multiflood',null],'traffic'=>['En cours',null],'playerProfile'=>['Profils',null],'laboratory'=>['Comp. labo',null],'chaine'=>['Chaîne',null],'clock'=>['Horloge',null],'statistics'=>['Stats',null]],
+];
+/** Saved options per game player (active account last seen with the script): read only, unlike scriptSettings(). */
+function hcScriptSettings(PDO $p):array{
+    $out=[];
+    $q=$p->query("SELECT DISTINCT ON (u.game_player_id) u.game_player_id::text AS player_id,u.last_script_seen_at,s.preferences,s.hunts_synced_at,t.resources_synced_at,t.army_synced_at,t.buildings_synced_at,t.research_synced_at
+        FROM users u LEFT JOIN script_settings s ON s.user_id=u.id LEFT JOIN user_stats t ON t.user_id=u.id
+        WHERE u.status='active' AND u.game_player_id IS NOT NULL ORDER BY u.game_player_id,u.last_script_seen_at DESC NULLS LAST,u.id");
+    foreach($q->fetchAll(PDO::FETCH_ASSOC) as $r){
+        // No row: the options were never loaded for this member.
+        $r['options']=$r['preferences']===null?null:array_replace(scriptSettingsDefaults(),json_decode($r['preferences'],true)?:[]);
+        $out[$r['player_id']]=$r;
+    }
+    return $out;
+}
+/** Table of every member's options; $rows are the dashboard rows. */
+function hcSettingsTable(array $rows,array $settings):string{
+    usort($rows,static fn($a,$b)=>strnatcasecmp($a['name'],$b['name']));
+    $total=0;$on=[];$body='';$span=array_sum(array_map('count',HC_SETTINGS));
+    foreach($rows as $r){
+        $s=$settings[$r['id']]??null;
+        $body.='<tr><th scope="row"><span class="user-display-name">'.e($r['name']).'</span></th>';
+        if(!$s||$s['options']===null){$body.='<td class="hc-unknown" colspan="'.$span.'">'.($s?'Aucun réglage enregistré'.($s['last_script_seen_at']!==null?' (script vu le '.e(hcDate($s['last_script_seen_at'],'d/m/Y')).')':' (script jamais vu)'):'Aucun compte actif lié à ce joueur').'</td></tr>';continue;}
+        $total++;
+        foreach(HC_SETTINGS as $options)foreach($options as $key=>[$short,$synced]){
+            $checked=($s['options'][$key]??false)===true;$on[$key]=($on[$key]??0)+($checked?1:0);
+            $label=SCRIPT_OPTIONS[$key][0];$date=$synced!==null?hcDate($s[$synced],'d/m/Y'):'';
+            $body.='<td title="'.e($label.' : '.($checked?'coché':'décoché').($date!==''?' · dernier relevé le '.$date:'')).'"><span class="hc-option '.($checked?'is-on':'is-off').'"><span aria-hidden="true">'.($checked?'✓':'✗').'</span><span class="sr-only">'.($checked?'Coché':'Décoché').'</span></span>'.($synced!==null?'<span class="hc-status-note">'.($date!==''?e(substr($date,0,5)):'—').'</span>':'').'</td>';
+        }
+        $body.='</tr>';
+    }
+    $head='<tr><th scope="col" rowspan="2">Nom</th>';foreach(HC_SETTINGS as $group=>$options)$head.='<th scope="colgroup" colspan="'.count($options).'">'.e($group).'</th>';
+    $head.='</tr><tr>';foreach(HC_SETTINGS as $options)foreach($options as $key=>[$short])$head.='<th scope="col" title="'.e(implode(' : ',SCRIPT_OPTIONS[$key])).'">'.e($short).'</th>';
+    $foot='<tr><th scope="row">Cochés sur '.$total.'</th>';foreach(HC_SETTINGS as $options)foreach($options as $key=>$_)$foot.='<td>'.($on[$key]??0).'</td>';
+    return '<table class="users-table hc-settings"><thead>'.$head.'</tr></thead><tbody>'.$body.'</tbody><tfoot>'.$foot.'</tr></tfoot></table>';
 }

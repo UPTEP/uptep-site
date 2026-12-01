@@ -60,3 +60,13 @@
 .hc-columns-empty{margin:10px 0 0;font-size:13px;color:#687b85}
 @media(max-width:680px){.hc-columns{padding:10px 19px}.hc-columns-panel{left:12px;width:calc(100vw - 48px)}}
 .hc-page .users-panel{overflow:visible}
+/* UPTEP+ options of the members */
+.users-table.hc-settings{min-width:0}
+.users-table.hc-settings th,.users-table.hc-settings td{padding:8px 6px;text-align:center}
+.users-table.hc-settings thead th{white-space:nowrap;font-size:11px}
+.users-table.hc-settings th:first-child{width:auto;min-width:0;max-width:none;padding-left:14px}
+.users-table.hc-settings tbody th,.users-table.hc-settings tfoot th{text-align:left;white-space:nowrap}
+.users-table.hc-settings tr>:nth-child(7){border-left:2px solid #dfe4e2}.users-table.hc-settings thead tr:first-child>:nth-child(3),.users-table.hc-settings thead tr:last-child>:nth-child(6){border-left:2px solid #dfe4e2}.users-table.hc-settings thead tr:last-child>:nth-child(7){border-left:0}
+.users-table.hc-settings tfoot>*>*{border-top:2px solid #dfe4e2;font-weight:800}
+.hc-option{display:inline-block;min-width:24px;padding:2px 5px;border-radius:5px;font-weight:800}
+.hc-option.is-on{background:#e1f3e5;color:#1d6b35}.hc-option.is-off{background:#fbe4e1;color:#a1301f}
