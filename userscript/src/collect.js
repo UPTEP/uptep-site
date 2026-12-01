@@ -4,6 +4,26 @@ function readGameLevels(doc,pathname){
  const nodes=[...doc.querySelectorAll('#centre .niveau_amelioration')];if(nodes.length!==keys[group].length)return null;
  const values={};for(let i=0;i<nodes.length;i++){const match=nodes[i].textContent.match(/\bniveau\s+(\d+)\b/i);if(!match||Number(match[1])>999)return null;values[keys[group][i]]=Number(match[1]);}return {group,values};
 }
+// Works running on Construction.php / Laboratoire.php: "- Champignonnière 21 se termine dans : <span id="batiment_
+// 1795992348">" (laboratory: "- Architecture 17 terminé dans: <span id="recherche_…">"). The countdown id carries the
+// exact end (Unix seconds), checked against reste(seconds); one line per work, two with premium. A line that does not
+// read cleanly is left out. The server maps the name to its building or research and checks it again.
+function readGameWorks(doc,group,nowMs){
+ const prefix=group==='buildings'?'batiment':group==='research'?'recherche':null;if(!prefix)return null;
+ const root=doc.querySelector('#centre');if(!root)return null;
+ const works=[],seen=new Set();
+ for(const script of root.querySelectorAll('script'))for(const m of script.textContent.matchAll(/reste\(\s*(\d+)\s*,\s*["']([a-z]+)_(\d{9,11})["']\s*\)/g)){
+  if(m[2]!==prefix||seen.has(m[3]))continue;seen.add(m[3]);
+  const end=Number(m[3]),left=Number(m[1]);
+  // The id and the countdown must agree (10 minutes for a slow page or a wrong clock).
+  if(Number.isFinite(nowMs)&&Math.abs(end*1000-(nowMs+left*1000))>600000)continue;
+  const line=doc.getElementById(m[2]+'_'+m[3])?.closest('strong');if(!line)continue;
+  const text=line.textContent.replace(/[\s\u00a0]+/g,' ').trim().match(/^-\s*(.+?)\s+(\d{1,3})\s+(?:se termine|terminée?) dans\s*:/i);
+  if(!text||text[1].length>80)continue;
+  works.push({name:text[1],level:Number(text[2]),ends_at:end});
+ }
+ return works.slice(0,4);
+}
 function readGameArmy(doc){
  const normalize=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[’']/g,'').toLowerCase().replace(/\s+/g,' ').trim();
  const units={jsn:'Jeune Soldate Naine',sn:'Soldate Naine',ne:'Naine d’Elite',js:'Jeune Soldate',s:'Soldate',se:'Soldate d’élite',c:'Concierge',ce:'Concierge d’élite',a:'Artilleuse',ae:'Artilleuse d’élite',t:'Tank',te:'Tank d’élite',tu:'Tueuse',tue:'Tueuse d’élite'};

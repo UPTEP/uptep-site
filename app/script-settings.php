@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__.'/stats.php';
 require_once __DIR__.'/hourly-collection.php';
+require_once __DIR__.'/game-works.php';
 require_once __DIR__.'/script-hunts.php';
 const SCRIPT_OPTIONS=['playerProfile'=>['Profils joueurs enrichis','Replie le profil et ajoute les statistiques UPTEP+ du joueur sur Membre.php, dans deux blocs fermés par défaut.'],'convoys'=>['Demandes de ressources et convois','Affiche les demandes et les envois sur Commerce, et permet de créer une demande sous les coûts des bâtiments sur Construction et des recherches sur Laboratoire.'],'floodDeclarations'=>['Déclaration des floods sur Armée','Affiche les boutons de déclaration et les badges des floods déjà enregistrés à côté des attaques en cours.'],'multiflood'=>['Multiflood','Affiche les cases de sélection, les boutons Multiflood et le calculateur pour préparer tes attaques depuis la page Membres.'],'traffic'=>['Floods et convois en cours','Affiche à droite du jeu tes envois et réceptions déclarés, jusqu’à leur arrivée.'],'laboratory'=>['Comparaison du laboratoire','Compare Armes et Bouclier à la ponte, avec tes bâtiments, technologies et ton armée enregistrés.'],'economy'=>['Ressources et ouvrières','Ressources relevées sur les pages du jeu, au maximum une fois toutes les 5 minutes ; ouvrières relevées à chaque visite de la page Reine.'],'army'=>['Collecte de l’armée','Enregistre, uniquement sur clic, le total de chaque unité sur le terrain, dans le dôme et dans la loge.'],'buildings'=>['Collecte des bâtiments','Enregistre tes niveaux quand tu visites Construction.'],'research'=>['Collecte du laboratoire','Enregistre tes niveaux quand tu visites Laboratoire.'],'hunts'=>['Collecte des chasses','Enregistre tes chasses en cours (surface et heure d’arrivée) quand tu visites la page Chasse ou Ressources.'],'chaine'=>['Chaîne dans le jeu','Affiche les grades, les positions et les cibles à portée sur la page Membres.'],'clock'=>['Horloge S5','Affiche l’heure synchronisée avec le serveur du jeu.'],'statistics'=>['Statistiques','Permet de consulter les fiches joueurs et alliances dans UPTEP+.']];
 function scriptSettings(int $id): array {
@@ -53,6 +54,8 @@ function scriptSettingsAction(array $actor,array $body): array {
    $column=$group.'_synced_at';
    $q=$p->prepare("INSERT INTO user_stats(user_id,data,$column) VALUES (?,jsonb_build_object(?::text,?::jsonb),now()) ON CONFLICT(user_id) DO UPDATE SET data=jsonb_set(user_stats.data,ARRAY[?::text],coalesce(user_stats.data->?::text,'{}'::jsonb)||?::jsonb),version=user_stats.version+1,updated_at=now(),$column=now()");$json=json_encode($clean,JSON_THROW_ON_ERROR);$q->execute([$id,$group,$json,$group,$group,$json]);
    if($group!=='army'){$q=$p->prepare("UPDATE script_settings SET $column=now() WHERE user_id=?");$q->execute([$id]);}
+   // Works running in the game, read on the same page (runtimes from 2026-11-28 on send the list, even empty).
+   if($group!=='army'&&array_key_exists('works',$body))saveGameWorks($p,$id,(string)$actor['game_player_id'],$group,$body['works']);
   }else throw new DomainException('Action inconnue.',422);
   $p->commit();return scriptSettings($id);
  }catch(Throwable $e){if($p->inTransaction())$p->rollBack();throw $e;}

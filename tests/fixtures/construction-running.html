@@ -1,0 +1,118 @@
+<!-- Excerpt of the page saved in the game on 2026-11-28 (menus, descriptions and costs removed). -->
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Fourmizzz</title></head><body><div id="centre"><br>
+<script type="text/javascript">
+function reste(zetime, nom_id) {
+    var nid = nom_id;
+    if (zetime>0) {
+	var jours = Math.floor(zetime / 86400);
+	var temp = zetime-  jours*86400;
+        var heures = Math.floor(temp / 3600);
+        var minutes = Math.floor( ( (temp / 3600) - Math.floor(temp / 3600) ) * 60);
+        var secondes = temp - ((Math.floor(temp / 60)) * 60);
+	var message = "";
+	if(jours>1) message+= jours + " jours "; else if(jours == 1) message += jours + " jour ";
+	if(heures>1) message+= heures + " heures "; else if(heures == 1) message += heures + " heure ";
+	if(minutes>1) message += minutes + " minutes "; else if(minutes == 1) message += minutes + " minute ";
+	if(secondes>1) message += secondes + " secondes"; else message += secondes + " seconde";
+        document.getElementById(nid).innerHTML = message;
+        var restant = zetime - 1;
+        setTimeout("reste(" + restant + ",'" + nid + "')", 1000);
+    }
+    else { document.getElementById(nid).innerHTML = "0 secondes"; }
+}
+</script>
+<strong>- Champignonnière 21 se termine dans : <span id="batiment_1795992348">1 jour 5 heures 15 minutes 0 seconde</span><script type="text/javascript">reste(105319, "batiment_1795992348");</script> - <a href="construction.php?annuler=1795992348&amp;t=fixture">Annuler</a></strong><br><small><em>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Terminé demain à 23h45</em></small><br><br><div class="Bas">
+</div><table style="border-collapse: collapse;">
+<tbody><tr class="ligneAmelioration">
+<td style="vertical-align:middle"><div class="photo_batiment"></div></td>
+<td class="desciption_amelioration"><h2>Champignonnière</h2>
+<span class="niveau_amelioration">niveau 20 -&gt; 21</span><br></td>
+<td class="cout_amelioration"></td><td></td>
+</tr>
+<tr><td class="separateur" colspan="4"></td></tr>
+<tr class="ligneAmelioration">
+<td style="vertical-align:middle"><div class="photo_batiment"></div></td>
+<td class="desciption_amelioration"><h2>Entrepôt de Nourriture</h2>
+<span class="niveau_amelioration">niveau 14</span><br></td>
+<td class="cout_amelioration"></td><td></td>
+</tr>
+<tr><td class="separateur" colspan="4"></td></tr>
+<tr class="ligneAmelioration">
+<td style="vertical-align:middle"><div class="photo_batiment"></div></td>
+<td class="desciption_amelioration"><h2>Entrepôt de Matériaux</h2>
+<span class="niveau_amelioration">niveau 17</span><br></td>
+<td class="cout_amelioration"></td><td></td>
+</tr>
+<tr><td class="separateur" colspan="4"></td></tr>
+<tr class="ligneAmelioration">
+<td style="vertical-align:middle"><div class="photo_batiment"></div></td>
+<td class="desciption_amelioration"><h2>Couveuse</h2>
+<span class="niveau_amelioration">niveau 18</span><br></td>
+<td class="cout_amelioration"></td><td></td>
+</tr>
+<tr><td class="separateur" colspan="4"></td></tr>
+<tr class="ligneAmelioration">
+<td style="vertical-align:middle"><div class="photo_batiment"></div></td>
+<td class="desciption_amelioration"><h2>Solarium</h2>
+<span class="niveau_amelioration">niveau 16</span><br></td>
+<td class="cout_amelioration"></td><td></td>
+</tr>
+<tr><td class="separateur" colspan="4"></td></tr>
+<tr class="ligneAmelioration">
+<td style="vertical-align:middle"><div class="photo_batiment"></div></td>
+<td class="desciption_amelioration"><h2>Laboratoire</h2>
+<span class="niveau_amelioration">niveau 17</span><br></td>
+<td class="cout_amelioration"></td><td></td>
+</tr>
+<tr><td class="separateur" colspan="4"></td></tr>
+<tr class="ligneAmelioration">
+<td style="vertical-align:middle"><div class="photo_batiment"></div></td>
+<td class="desciption_amelioration"><h2>Salle d'analyse</h2>
+<span class="niveau_amelioration">niveau 14</span><br></td>
+<td class="cout_amelioration"></td><td></td>
+</tr>
+<tr><td class="separateur" colspan="4"></td></tr>
+<tr class="ligneAmelioration">
+<td style="vertical-align:middle"><div class="photo_batiment"></div></td>
+<td class="desciption_amelioration"><h2>Salle de combat</h2>
+<span class="niveau_amelioration">niveau 12</span><br></td>
+<td class="cout_amelioration"></td><td></td>
+</tr>
+<tr><td class="separateur" colspan="4"></td></tr>
+<tr class="ligneAmelioration">
+<td style="vertical-align:middle"><div class="photo_batiment"></div></td>
+<td class="desciption_amelioration"><h2>Caserne</h2>
+<span class="niveau_amelioration">niveau 12</span><br></td>
+<td class="cout_amelioration"></td><td></td>
+</tr>
+<tr><td class="separateur" colspan="4"></td></tr>
+<tr class="ligneAmelioration">
+<td style="vertical-align:middle"><div class="photo_batiment"></div></td>
+<td class="desciption_amelioration"><h2>Dôme</h2>
+<span class="niveau_amelioration">niveau 10</span><br></td>
+<td class="cout_amelioration"></td><td></td>
+</tr>
+<tr><td class="separateur" colspan="4"></td></tr>
+<tr class="ligneAmelioration">
+<td style="vertical-align:middle"><div class="photo_batiment"></div></td>
+<td class="desciption_amelioration"><h2>Loge Impériale</h2>
+<span class="niveau_amelioration">niveau 10</span><br></td>
+<td class="cout_amelioration"></td><td></td>
+</tr>
+<tr><td class="separateur" colspan="4"></td></tr>
+<tr class="ligneAmelioration">
+<td style="vertical-align:middle"><div class="photo_batiment"></div></td>
+<td class="desciption_amelioration"><h2>Etable à pucerons</h2>
+<span class="niveau_amelioration">niveau 10</span><br></td>
+<td class="cout_amelioration"></td><td></td>
+</tr>
+<tr><td class="separateur" colspan="4"></td></tr>
+<tr class="ligneAmelioration">
+<td style="vertical-align:middle"><div class="photo_batiment"></div></td>
+<td class="desciption_amelioration"><h2>Etable à cochenilles</h2>
+<span class="niveau_amelioration">niveau 3</span><br></td>
+<td class="cout_amelioration"></td><td></td>
+</tr>
+<tr><td class="separateur" colspan="4"></td></tr>
+</tbody></table>
+</div></body></html>

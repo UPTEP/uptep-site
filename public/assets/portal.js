@@ -9,6 +9,8 @@
  if(profileMode||memberReportMode)document.body.classList.add('player-profile-mode');
  const movementsMode=new URLSearchParams(location.search).get('mouvements')==='1';
  if(movementsMode)document.body.classList.add('movements-mode');
+ const dashboardMode=new URLSearchParams(location.search).get('tableau')==='1';
+ if(dashboardMode)document.body.classList.add('dashboard-mode');
  let memberTarget=null;
  const bridgeOnly=new URLSearchParams(location.search).get('bridge')==='1';
  let auth=null,parentOrigin='',kind='players',suggestions=[],selected=-1,timer=null,suggestVersion=0,searchVersion=0,requestController=null;
@@ -29,8 +31,9 @@
    try{if(!job||!['convoy-demands','convoy-pending','convoy-create','convoy-check','convoy-declare','convoy-list','convoy-detail','convoy-manage','flood-check','flood-declare'].includes(job.action)||typeof job.requestId!=='string')throw Error('Déclaration invalide.');const {requestId,...payload}=job;const result=await api(payload);send({type:'uptep-convoy-result',ok:true,requestId,result,result_json:JSON.stringify(result)});}
    catch(e){send({type:'uptep-convoy-result',ok:false,requestId:job?.requestId,error:e.message,status:e.status||0});}return;
   }
-  if(bridgeOnly){try{const collection=event.data.collection;if(!collection||!['buildings','research','army','economy','workers','hunts','hunts_seen'].includes(collection.group))throw Error('Relevé invalide.');await api({action:'collect',group:collection.group,values:collection.values});send({type:'uptep-collection-result',ok:true,requestId:collection.requestId});}catch(e){send({type:'uptep-collection-result',ok:false,error:e.message,requestId:event.data.collection?.requestId});}return;}
+  if(bridgeOnly){try{const collection=event.data.collection;if(!collection||!['buildings','research','army','economy','workers','hunts','hunts_seen'].includes(collection.group))throw Error('Relevé invalide.');await api({action:'collect',group:collection.group,values:collection.values,...(Array.isArray(collection.works)?{works:collection.works}:{})});send({type:'uptep-collection-result',ok:true,requestId:collection.requestId});}catch(e){send({type:'uptep-collection-result',ok:false,error:e.message,requestId:event.data.collection?.requestId});}return;}
   if(movementsMode){status.textContent='';$('movements').hidden=false;window.uptepMovements.start(api,$('movements'));return;}
+  if(dashboardMode){status.textContent='';$('alliance-dashboard').hidden=false;window.uptepDashboard.start(api,$('alliance-dashboard'));return;}
   if(memberReportMode){memberTarget=event.data.memberReport;await loadMemberReport('30');return;}
   if(profileMode){try{const target=event.data.playerProfile;if(!target||typeof target.pseudo!=='string'||!target.pseudo.trim()||target.pseudo.length>100)throw Error('Joueur du profil non reconnu.');input.value=target.pseudo;status.textContent='';$('statistics').hidden=false;await search(target.player_id||null);}catch(e){status.textContent=e.message;}return;}
   try{settings=await api({action:'settings'});renderSettings();if(!settings.preferences.statistics){status.textContent='';showMenu('settings');return;}const data=await api({action:'overview'});status.textContent='';$('statistics').hidden=false;results.append(el('p','welcome',`${fmt(data.counts.players)} joueurs et ${fmt(data.counts.alliances)} alliances. Recherche une fiche pour consulter ses statistiques.`));send({type:'uptep-height',height:document.body.scrollHeight+12});}catch(e){status.textContent=e.message;}

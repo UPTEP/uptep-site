@@ -1,0 +1,97 @@
+<!-- Excerpt of the page saved in the game on 2026-11-28 (menus, descriptions and costs removed). -->
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Fourmizzz</title></head><body><div id="centre"><br>
+<script type="text/javascript">
+function reste(zetime, nom_id) {
+    var nid = nom_id;
+    if (zetime>0) {
+	var jours = Math.floor(zetime / 86400);
+	var temp = zetime-  jours*86400;
+        var heures = Math.floor(temp / 3600);
+        var minutes = Math.floor( ( (temp / 3600) - Math.floor(temp / 3600) ) * 60);
+        var secondes = temp - ((Math.floor(temp / 60)) * 60);
+	var message = "";
+	if(jours>1) message+= jours + " jours "; else if(jours == 1) message += jours + " jour ";
+	if(heures>1) message+= heures + " heures "; else if(heures == 1) message += heures + " heure ";
+	if(minutes>1) message += minutes + " minutes "; else if(minutes == 1) message += minutes + " minute ";
+	if(secondes>1) message += secondes + " secondes"; else message += secondes + " seconde";
+        document.getElementById(nid).innerHTML = message;
+        var restant = zetime - 1;
+        setTimeout("reste(" + restant + ",'" + nid + "')", 1000);
+    }
+    else { document.getElementById(nid).innerHTML = "0 secondes"; }
+}
+</script>
+<strong>- Architecture 17 terminé dans: <span id="recherche_1796080603">2 jours 5 heures 45 minutes 4 secondes</span><script type="text/javascript">reste(193522, "recherche_1796080603");</script> - <a href="laboratoire.php?annuler=1796080603">Annuler</a></strong><br><small><em>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Terminé mardi à 00h16</em></small><br><br><div class="Bas">
+</div><table style="border-collapse: collapse;">
+<tbody><tr class="ligneAmelioration">
+<td style="vertical-align:middle"><div class="photo_batiment"></div></td>
+<td class="desciption_amelioration"><h2>Technique de ponte</h2>
+<span class="niveau_amelioration">niveau 17</span><br></td>
+<td class="cout_amelioration"></td><td></td>
+</tr>
+<tr><td class="separateur" colspan="4"></td></tr>
+<tr class="ligneAmelioration">
+<td style="vertical-align:middle"><div class="photo_batiment"></div></td>
+<td class="desciption_amelioration"><h2>Bouclier Thoracique</h2>
+<span class="niveau_amelioration">niveau 11</span><br></td>
+<td class="cout_amelioration"></td><td></td>
+</tr>
+<tr><td class="separateur" colspan="4"></td></tr>
+<tr class="ligneAmelioration">
+<td style="vertical-align:middle"><div class="photo_batiment"></div></td>
+<td class="desciption_amelioration"><h2>Armes</h2>
+<span class="niveau_amelioration">niveau 11</span><br></td>
+<td class="cout_amelioration"></td><td></td>
+</tr>
+<tr><td class="separateur" colspan="4"></td></tr>
+<tr class="ligneAmelioration">
+<td style="vertical-align:middle"><div class="photo_batiment"></div></td>
+<td class="desciption_amelioration"><h2>Architecture</h2>
+<span class="niveau_amelioration">niveau 16-&gt; 17</span><br></td>
+<td class="cout_amelioration"></td><td></td>
+</tr>
+<tr><td class="separateur" colspan="4"></td></tr>
+<tr class="ligneAmelioration">
+<td style="vertical-align:middle"><div class="photo_batiment"></div></td>
+<td class="desciption_amelioration"><h2>Communication avec les animaux</h2>
+<span class="niveau_amelioration">niveau 12</span><br></td>
+<td class="cout_amelioration"></td><td></td>
+</tr>
+<tr><td class="separateur" colspan="4"></td></tr>
+<tr class="ligneAmelioration">
+<td style="vertical-align:middle"><div class="photo_batiment"></div></td>
+<td class="desciption_amelioration"><h2>Vitesse de chasse</h2>
+<span class="niveau_amelioration">niveau 11</span><br></td>
+<td class="cout_amelioration"></td><td></td>
+</tr>
+<tr><td class="separateur" colspan="4"></td></tr>
+<tr class="ligneAmelioration">
+<td style="vertical-align:middle"><div class="photo_batiment"></div></td>
+<td class="desciption_amelioration"><h2>Vitesse d'attaque</h2>
+<span class="niveau_amelioration">niveau 13</span><br></td>
+<td class="cout_amelioration"></td><td></td>
+</tr>
+<tr><td class="separateur" colspan="4"></td></tr>
+<tr class="ligneAmelioration">
+<td style="vertical-align:middle"><div class="photo_batiment"></div></td>
+<td class="desciption_amelioration"><h2>Génétique</h2>
+<span class="niveau_amelioration">niveau 4</span><br></td>
+<td class="cout_amelioration"></td><td></td>
+</tr>
+<tr><td class="separateur" colspan="4"></td></tr>
+<tr class="ligneAmelioration">
+<td style="vertical-align:middle"><div class="photo_batiment"></div></td>
+<td class="desciption_amelioration"><h2>Acide</h2>
+<span class="niveau_amelioration">niveau 1</span><br></td>
+<td class="cout_amelioration"></td><td></td>
+</tr>
+<tr><td class="separateur" colspan="4"></td></tr>
+<tr class="ligneAmelioration">
+<td style="vertical-align:middle"><div class="photo_batiment"></div></td>
+<td class="desciption_amelioration"><h2>Poison</h2>
+<span class="niveau_amelioration">niveau 0</span><br></td>
+<td class="cout_amelioration"></td><td></td>
+</tr>
+<tr><td class="separateur" colspan="4"></td></tr>
+</tbody></table>
+</div></body></html>

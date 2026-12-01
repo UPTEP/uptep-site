@@ -4,6 +4,7 @@ const collectionGroup={'/construction.php':'buildings','/laboratoire.php':'resea
 // Workers belong to the "Ressources et ouvrières" option.
 const collectionOption=collectionGroup==='workers'?'economy':collectionGroup;
 let collection=collectionGroup&&preferences[collectionOption]?(collectionGroup==='hunts'?readGameHunts(doc,win,typeof uptepTrafficServerTime==='undefined'?null:uptepTrafficServerTime):collectionGroup==='workers'?readGameWorkers(doc):readGameLevels(doc,win.location.pathname)):null;
+if(collection&&(collectionGroup==='buildings'||collectionGroup==='research')){const served=Date.parse(typeof uptepTrafficServerTime==='undefined'?'':uptepTrafficServerTime);const works=readGameWorks(doc,collectionGroup,Number.isFinite(served)?served:Date.now());if(works)collection.works=works;}
 const portalPath='/alliance.php?uptep=1';
 const entry=doc.createElement('li');entry.id='uptep-plus-alliance-entry';
 const entryLink=doc.createElement('a');entryLink.className='boutonHome';entryLink.href=portalPath;
@@ -12,10 +13,15 @@ const entryIcon=doc.createElement('span');entryIcon.setAttribute('aria-hidden','
 const movesEntry=doc.createElement('li');movesEntry.id='uptep-movements-alliance-entry';
 const movesLink=doc.createElement('a');movesLink.dataset.uptepMovements='1';movesLink.href='/alliance.php?uptep=mouvements';
 const movesIcon=doc.createElement('span');movesIcon.setAttribute('aria-hidden','true');movesIcon.style.backgroundPosition='-100px -302px';movesLink.append(movesIcon,doc.createTextNode('Mouvements'));movesEntry.appendChild(movesLink);
+// Alliance › Tableau de bord, chefs only (the server checks the chef right again on every request).
+const dashboardAllowed=typeof uptepMemberReportAccess!=='undefined'&&uptepMemberReportAccess===true;
+const dashEntry=doc.createElement('li');dashEntry.id='uptep-dashboard-alliance-entry';
+const dashLink=doc.createElement('a');dashLink.href='/alliance.php?uptep=tableau';
+const dashIcon=doc.createElement('span');dashIcon.setAttribute('aria-hidden','true');dashIcon.style.backgroundPosition='-100px -302px';dashLink.append(dashIcon,doc.createTextNode('Tableau de bord'));dashEntry.appendChild(dashLink);
 const uptepMode=win.location.pathname==='/alliance.php'?new URLSearchParams(win.location.search).get('uptep'):null;
 const portal=doc.createElement('section');portal.id='uptep-plus-page';portal.setAttribute('aria-label','Espace UPTEP+');
 portal.style.cssText='box-sizing:border-box;margin:0;width:100%;position:relative;';
-const frame=doc.createElement('iframe');frame.src=uptepMode==='mouvements'?'https://uptep.top/portal.php?mouvements=1':'https://uptep.top/portal.php';frame.title=uptepMode==='mouvements'?'Mouvements de l’alliance':'Espace UPTEP+';frame.referrerPolicy='no-referrer';frame.style.cssText='display:block;width:100%;height:850px;border:0;border-radius:0;background:#c9ad63;';
+const frame=doc.createElement('iframe');frame.src=uptepMode==='mouvements'?'https://uptep.top/portal.php?mouvements=1':uptepMode==='tableau'&&dashboardAllowed?'https://uptep.top/portal.php?tableau=1':'https://uptep.top/portal.php';frame.title=uptepMode==='mouvements'?'Mouvements de l’alliance':uptepMode==='tableau'&&dashboardAllowed?'Tableau de bord de l’alliance':'Espace UPTEP+';frame.referrerPolicy='no-referrer';frame.style.cssText='display:block;width:100%;height:850px;border:0;border-radius:0;background:#c9ad63;';
 portal.appendChild(frame);
 function sendAuth(){if(typeof uptepPortalAuth!=='undefined')frame.contentWindow?.postMessage({type:'uptep-auth',token:uptepPortalAuth.token,pseudo:context.pseudo,...(collection?{collection}: {})},'https://uptep.top');}
 function receivePortal(event){
@@ -30,9 +36,9 @@ collectionStatus.textContent=event.data.ok?(collection.group==='workers'?'✓ Ou
 frame.addEventListener('load',sendAuth);win.addEventListener('message',receivePortal);
 const savedDisplay=new Map();
 let centrePadding=null;
-const isPortal=uptepMode==='1'||uptepMode==='mouvements';
+const isPortal=uptepMode==='1'||uptepMode==='mouvements'||(uptepMode==='tableau'&&dashboardAllowed);
 function mountPortal(){
- const menu=doc.getElementById('menuAlliance');if(menu && entry.parentNode!==menu)menu.appendChild(entry);if(menu && movesEntry.parentNode!==menu)menu.appendChild(movesEntry);
+ const menu=doc.getElementById('menuAlliance');if(menu && entry.parentNode!==menu)menu.appendChild(entry);if(menu && movesEntry.parentNode!==menu)menu.appendChild(movesEntry);if(menu && dashboardAllowed && dashEntry.parentNode!==menu)menu.appendChild(dashEntry);
  if(!isPortal)return;
  const centre=doc.getElementById('centre');if(!centre)return;
  // Keep the native navigation and player identity DOM; only hide the original page content.
@@ -115,4 +121,4 @@ const cleanupMemberReport=preferences.playerProfile===false||typeof uptepMemberR
 position();
 const timer=win.setInterval(position,1000);
 win.addEventListener('resize',position);
-return ()=>{win.clearTimeout(huntTimeout);huntBadges?.remove();cleanupMemberReport();cleanupPlayerProfile();cleanupFloodDeclarations();cleanupConstructionDemands();cleanupConvoys();cleanupMultiflood();cleanupTraffic();cleanupLaboratory();cleanupHourly();win.clearTimeout(armyTimeout);armyTools.remove();cleanupClock();cleanupChaine();win.removeEventListener('message',receivePortal);frame.removeEventListener('load',sendAuth);win.clearInterval(timer);win.removeEventListener('resize',position);scrolledHost?.style.removeProperty('position');panel.remove();entry.remove();movesEntry.remove();portal.remove();for(const [element,[value,priority]] of savedDisplay){if(value)element.style.setProperty('display',value,priority);else element.style.removeProperty('display');}savedDisplay.clear();if(centrePadding){const [element,value,priority]=centrePadding;if(value)element.style.setProperty('padding-top',value,priority);else element.style.removeProperty('padding-top');}};
+return ()=>{win.clearTimeout(huntTimeout);huntBadges?.remove();cleanupMemberReport();cleanupPlayerProfile();cleanupFloodDeclarations();cleanupConstructionDemands();cleanupConvoys();cleanupMultiflood();cleanupTraffic();cleanupLaboratory();cleanupHourly();win.clearTimeout(armyTimeout);armyTools.remove();cleanupClock();cleanupChaine();win.removeEventListener('message',receivePortal);frame.removeEventListener('load',sendAuth);win.clearInterval(timer);win.removeEventListener('resize',position);scrolledHost?.style.removeProperty('position');panel.remove();entry.remove();movesEntry.remove();dashEntry.remove();portal.remove();for(const [element,[value,priority]] of savedDisplay){if(value)element.style.setProperty('display',value,priority);else element.style.removeProperty('display');}savedDisplay.clear();if(centrePadding){const [element,value,priority]=centrePadding;if(value)element.style.setProperty('padding-top',value,priority);else element.style.removeProperty('padding-top');}};
