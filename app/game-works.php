@@ -91,3 +91,47 @@ function saveGameWorks(PDO $p,int $userId,string $player,string $group,$works,?i
     foreach($clean as [$k,$l,$at])$up->execute([$player,$group,$k,$l,$at,$userId]);
     return count($clean);
 }
+
+/** A demand's work: official name when the object is recognised ("VA" → "Vitesse d’attaque"), else as typed.
+ * 'match' tells the same work apart from the one read in the game. $r: id, objet, niveau, at. */
+function demandWork(array $r): array {
+    $found=gameWorkKey($r['objet']??null,false);$level=$r['niveau']===null?null:(int)$r['niveau'];
+    return ['label'=>$found?gameWorkLabel(...$found):($r['objet']??'Demande #'.$r['id']),'level'=>$level,'kind'=>$found?($found[0]==='research'?'recherche':'construction'):botConstructionKind($r['objet']??null),
+        'at'=>gameWorkDate($r['at']??null),'source'=>'demand','match'=>($found?$found[1]:gameWorkNormalize((string)($r['objet']??''))).':'.$level];
+}
+function gameWorkDate(?string $at): ?string {return $at===null?null:(new DateTimeImmutable($at))->format(DATE_ATOM);}
+
+/** Game items first; a demand for the same work and level only marks it 'both'. Sorted by end. */
+function mergeWorks(array $gameItems,array $demandItems): array {
+    $out=[];
+    foreach($gameItems as $g)$out[$g['match']]??=$g;
+    foreach($demandItems as $d){if(isset($out[$d['match']])){if($out[$d['match']]['source']==='game')$out[$d['match']]['source']='both';}else $out[$d['match']]=$d;}
+    $list=array_values($out);usort($list,static fn($a,$b)=>strcmp((string)$a['at'],(string)$b['at']));
+    return array_map(static function($i){unset($i['match']);return $i;},$list);
+}
+
+/** Works of the given players, per kind: player => kind => ['running'=>items by end, 'last'=>latest finished or null].
+ * Two sources: read in the game by UPTEP+ ('game') and confirmed launches of convoy demands ('demand'); the same work
+ * at the same level is shown once ('both'). The works of the restricted demands in $hiddenIds are left out. */
+function memberWorks(PDO $p,array $players,array $hiddenIds=[]): array {
+    $ids=array_values(array_unique(array_map('strval',$players)));if(!$ids)return [];
+    $in=implode(',',array_fill(0,count($ids),'?'));$hidden=[];$items=[];$result=[];
+    if($hiddenIds){
+        $q=$p->prepare('SELECT iddemandeur::text AS player,id::text,objet,niveau FROM demandes_convois WHERE id IN ('.implode(',',array_map('intval',$hiddenIds)).") AND iddemandeur IN ($in)");$q->execute($ids);
+        foreach($q->fetchAll(PDO::FETCH_ASSOC) as $r)$hidden[$r['player']][demandWork($r)['match']]=true;
+    }
+    $add=static function(string $player,bool $running,array $item)use(&$items,$hidden):void{
+        if(!isset($hidden[$player][$item['match']]))$items[$player][$item['kind']][$item['source']][$running?'running':'done'][]=$item;
+    };
+    // Both lists are latest first.
+    $q=$p->prepare("SELECT iddemandeur::text AS player,id::text,objet,niveau,fin_construction AS at,fin_construction>now() AS running FROM demandes_convois WHERE serveur='s5' AND NOT annulee AND lancement_construction IS NOT NULL AND iddemandeur IN ($in) ORDER BY fin_construction DESC,id DESC");$q->execute($ids);
+    foreach($q->fetchAll(PDO::FETCH_ASSOC) as $r)$add($r['player'],(bool)$r['running'],demandWork($r));
+    $q=$p->prepare("SELECT player_id::text AS player,grp,work_key,level,ends_at AS at,ends_at>now() AS running FROM game_works WHERE player_id IN ($in) ORDER BY ends_at DESC");$q->execute($ids);
+    foreach($q->fetchAll(PDO::FETCH_ASSOC) as $r)$add($r['player'],(bool)$r['running'],['label'=>gameWorkLabel($r['grp'],$r['work_key']),'level'=>(int)$r['level'],'kind'=>$r['grp']==='research'?'recherche':'construction','at'=>gameWorkDate($r['at']),'source'=>'game','match'=>$r['work_key'].':'.(int)$r['level']]);
+    foreach($ids as $id)foreach(['construction','recherche'] as $kind){
+        $of=static fn(string $source,string $state):array=>$items[$id][$kind][$source][$state]??[];
+        $done=mergeWorks(array_slice($of('game','done'),0,1),array_slice($of('demand','done'),0,1));
+        $result[$id][$kind]=['running'=>mergeWorks($of('game','running'),$of('demand','running')),'last'=>$done?end($done):null];
+    }
+    return $result;
+}

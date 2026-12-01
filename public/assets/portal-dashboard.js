@@ -10,7 +10,12 @@ window.uptepDashboard=(()=>{
  let api=null,root=null,data=null,view='follow';
  // Sort per view: column key and direction. Follow starts with the members who have nothing running.
  const sorts={follow:{key:'running',dir:1},buildings:{key:'name',dir:1},research:{key:'name',dir:1}};
- try{const saved=localStorage.getItem('uptep-dashboard-view');if(VIEWS[saved])view=saved;}catch{}
+ // Follow view: everything, or only the constructions or the researches (running, finished and demands).
+ const KINDS={all:'Tout',construction:'Constructions',recherche:'Recherches'};let kind='all';
+ try{const saved=localStorage.getItem('uptep-dashboard-view');if(VIEWS[saved])view=saved;const k=localStorage.getItem('uptep-dashboard-kind');if(KINDS[k])kind=k;}catch{}
+ const running=row=>kind==='all'?row.running:row.running.filter(w=>w.kind===kind);
+ // The server gives one item per kind: the latest finished one, the oldest demand.
+ const pick=(byKind,latest)=>{if(kind!=='all')return byKind[kind];const items=Object.values(byKind).filter(Boolean).sort((a,b)=>time(a.at)-time(b.at));return (latest?items[items.length-1]:items[0])??null;};
 
  const label=item=>item.label+(item.level?' niv. '+item.level:'');
  // Where a running or finished work comes from: read in the game, a convoy demand, or both.
@@ -18,9 +23,8 @@ window.uptepDashboard=(()=>{
  // Sort values: null always goes to the end, except "nothing running", which comes first in ascending order.
  function followValue(row,key){
   if(key==='name')return row.name;
-  if(key==='running')return row.running.length?Math.min(...row.running.map(r=>time(r.at))):-Infinity;
-  if(key==='last')return row.last?time(row.last.at):null;
-  if(key==='pending')return row.pending?time(row.pending.at):null;
+  if(key==='running')return row.works.length?Math.min(...row.works.map(w=>time(w.at))):-Infinity;
+  if(key==='last'||key==='pending')return row[key]?time(row[key].at):null;
   return null;
  }
  function levelValue(row,group,key){
@@ -50,13 +54,17 @@ window.uptepDashboard=(()=>{
  }
  function followTable(){
   const table=el('table','pd-table pd-follow'),head=el('tr');
-  head.append(header('name','Membre'),header('running','En cours','Construction ou recherche lancée, triée par date de fin'),header('last','Dernière terminée'),header('pending','Demande en attente','La plus ancienne demande pas encore validée'));
+  head.append(header('name','Membre'),header('running','En cours','Trié par date de fin : un membre qui a plusieurs travaux en cours a une ligne pour chacun'),header('last','Dernière terminée'),header('pending','Demande en attente','La plus ancienne demande pas encore validée'));
   table.append(el('thead'));table.tHead.append(head);const body=el('tbody');
-  for(const row of sorted(data.rows,followValue)){
-   const tr=el('tr');if(!row.running.length)tr.className='pd-idle';
+  // Sorted by end, each running work has its own line at its own date: a member with two appears twice.
+  const rows=data.rows.map(row=>({name:row.name,works:running(row),last:pick(row.last,true),pending:pick(row.pending,false),total:running(row).length}));
+  const lines=sorts.follow.key==='running'?rows.flatMap(row=>row.total>1?row.works.map((work,i)=>({...row,works:[work],rank:i+1})):[row]):rows;
+  for(const row of sorted(lines,followValue)){
+   const tr=el('tr');if(!row.total)tr.className='pd-idle';
    const name=el('th','pd-name',row.name);name.scope='row';
+   if(row.rank){const tag=el('span','pd-rank',` ${row.rank}/${row.total}`);tag.title=`Travail ${row.rank} sur ${row.total} en cours`;name.append(tag);}
    const run=el('td'),last=el('td'),pending=el('td');
-   cellItems(run,row.running,'fin');cellItems(last,row.last?[row.last]:[],'fin');cellItems(pending,row.pending?[row.pending]:[],'du');
+   cellItems(run,row.works,'fin');cellItems(last,row.last?[row.last]:[],'fin');cellItems(pending,row.pending?[row.pending]:[],'du');
    tr.append(name,run,last,pending);body.append(tr);
   }
   table.append(body);return table;
@@ -81,13 +89,16 @@ window.uptepDashboard=(()=>{
   if(!data)return;
   const tabs=el('div','pd-tabs');tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Tableau affiché');
   for(const [key,text] of Object.entries(VIEWS)){const b=el('button','pd-tab',text);b.type='button';b.setAttribute('aria-pressed',String(view===key));b.addEventListener('click',()=>{view=key;try{localStorage.setItem('uptep-dashboard-view',key);}catch{}render();});tabs.append(b);}
-  const idle=data.rows.filter(r=>!r.running.length).length;
-  const counts=el('p','pd-counts',`${data.rows.length} membres · ${idle} sans construction en cours`);
+  const shown=view==='follow'?kind:view==='buildings'?'construction':'recherche';
+  const idle=data.rows.filter(r=>!r.running.some(w=>shown==='all'||w.kind===shown)).length;
+  const counts=el('p','pd-counts',`${data.rows.length} membres · ${idle} sans ${shown==='all'?'construction ni recherche':shown} en cours`);
+  const filter=el('div','pd-tabs pd-kinds');filter.setAttribute('role','group');filter.setAttribute('aria-label','Filtrer le suivi');
+  for(const [key,text] of Object.entries(KINDS)){const b=el('button','pd-tab pd-kind',text);b.type='button';b.dataset.kind=key;b.setAttribute('aria-pressed',String(kind===key));b.addEventListener('click',()=>{kind=key;try{localStorage.setItem('uptep-dashboard-kind',key);}catch{}render();root.querySelector(`[data-kind="${key}"]`)?.focus();});filter.append(b);}
   const wrap=el('div','pd-scroll');wrap.append(view==='follow'?followTable():levelTable(view));
   const note=el('p','pd-note',view==='follow'
    ?'En cours et terminées : 🎮 relevé dans le jeu quand le membre ouvre sa page Construction ou Laboratoire (UPTEP+), 📦 lancement confirmé sur une demande de convoi. Un membre sans UPTEP+ n’a que ses demandes. Clique sur un titre de colonne pour trier.'
    :`Niveaux relevés par UPTEP+ quand le membre ouvre sa page ${view==='buildings'?'Construction':'Laboratoire'}. En gris : relevé de plus de ${data.stale_days} jours. Clique sur un titre de colonne pour trier.`);
-  root.replaceChildren(el('h1','pd-title','Tableau de bord'),tabs,counts,wrap,note);
+  root.replaceChildren(el('h1','pd-title','Tableau de bord'),tabs,...(view==='follow'?[filter]:[]),counts,wrap,note);
  }
  async function load(){
   root.setAttribute('aria-busy','true');

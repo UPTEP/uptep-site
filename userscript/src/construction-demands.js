@@ -23,10 +23,17 @@ function uptepWantedError(date,time){return time&&!date?'Renseigne une date de v
 function uptepLaunchDate(raw){const ms=uptepLaunchTime(raw);return ms===null?'—':new Date(ms).toLocaleString('fr-FR',{timeZone:'Europe/Paris',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});}
 // This demand's launch, and the requester's previous one of the same kind ("Construction précédente :
 // Couveuse niv. 16 · en cours jusqu’au 07/11 08:36"): shown while running, or always on a detail view.
+// With d.travaux (pending demands), the works of the same kind running for the requester, or the last finished
+// one, replace the previous launch: read in the game (🎮), confirmed on a demand (📦), or both.
 function uptepLaunchLines(doc,d,detail){
  const kind=d.type_construction==='recherche'?'Recherche':'Construction',lines=[],now=Date.now();
  const line=text=>{const p=doc.createElement('p');p.textContent=text;p.style.cssText='margin:0 0 6px;font-size:12px;color:#5a4a1e;';lines.push(p);};
  if(d.lancement_construction)line(`🏗 ${kind} lancée le ${uptepLaunchDate(d.lancement_construction)} · ${uptepLaunchTime(d.fin_construction)>now?'fin prévue le':'terminée le'} ${uptepLaunchDate(d.fin_construction)}`);
+ if(Array.isArray(d.travaux)){
+  const sources={game:'🎮',demand:'📦',both:'🎮📦'},titles={game:'Relevé dans le jeu par UPTEP+',demand:'Lancement confirmé sur une demande de convoi',both:'Relevé dans le jeu et demande de convoi'};
+  for(const w of d.travaux){const running=uptepLaunchTime(w.at)>now;line(`${sources[w.source]||'⏳'} ${w.kind==='recherche'?'Recherche':'Construction'} ${running?'en cours':'précédente'} : ${w.label}${w.level?' niv. '+w.level:''} · ${running?'fin le':'terminée le'} ${uptepLaunchDate(w.at)}`);const added=lines[lines.length-1];added.className='uptep-pending-work';added.title=titles[w.source]||'';}
+  return lines;
+ }
  const prev=d.lancement_precedent;
  if(prev){const running=uptepLaunchTime(prev.fin_construction)>now;if(running||detail)line(`⏳ ${kind} précédente : ${prev.objet||'#'+prev.id}${prev.niveau?' niv. '+prev.niveau:''} · ${running?'en cours jusqu’au':'terminée le'} ${uptepLaunchDate(prev.fin_construction)}`);}
  return lines;

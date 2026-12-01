@@ -32,3 +32,6 @@ th[aria-sort=descending] .pd-sort::after{content:" ▼";font-size:9px}
 #alliance-dashboard .pd-levels td.pd-synced{font-size:10px;color:#625333}
 .pd-note{margin:6px 0 0;font-size:10px;color:#625333;line-height:1.4}
 .pd-error{padding:10px;background:#e4d4a0;border:1px solid #887749}
+/* Follow view: constructions / researches filter, and "1/2" when a member has several running works. */
+.pd-kind{padding:3px 10px;font-size:11px}
+.pd-rank{font-weight:normal;font-size:10px;color:#625333}
