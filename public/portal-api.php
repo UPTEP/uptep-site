@@ -5,11 +5,11 @@ require '/home/uptep/private/app/bootstrap.php';
 require '/home/uptep/private/app/userscript.php';
 require '/home/uptep/private/app/observatory.php';
 require '/home/uptep/private/app/script-settings.php';
-require '/home/uptep/private/app/script-convoys.php';
-require '/home/uptep/private/app/script-floods.php';
-require '/home/uptep/private/app/member-report.php';
-require '/home/uptep/private/app/movements.php';
-require '/home/uptep/private/app/alliance-dashboard.php';
+require_once '/home/uptep/private/app/script-convoys.php';
+require_once '/home/uptep/private/app/script-floods.php';
+require_once '/home/uptep/private/app/member-report.php';
+require_once '/home/uptep/private/app/movements.php';
+require_once '/home/uptep/private/app/alliance-dashboard.php';
 header('Content-Type: application/json; charset=utf-8');
 try{
  if($_SERVER['REQUEST_METHOD']!=='POST')throw new DomainException('Méthode refusée.',405);

@@ -28,7 +28,7 @@
   if(auth)return;auth={token:event.data.token,pseudo:event.data.pseudo};parentOrigin=event.origin;
   if(new URLSearchParams(location.search).get('bridge')==='convoys'){
    const job=event.data.convoy;
-   try{if(!job||!['convoy-demands','convoy-pending','convoy-create','convoy-check','convoy-declare','convoy-list','convoy-detail','convoy-manage','flood-check','flood-declare'].includes(job.action)||typeof job.requestId!=='string')throw Error('Déclaration invalide.');const {requestId,...payload}=job;const result=await api(payload);send({type:'uptep-convoy-result',ok:true,requestId,result,result_json:JSON.stringify(result)});}
+   try{if(!job||!['convoy-demands','convoy-pending','convoy-create','convoy-check','convoy-declare','convoy-list','convoy-detail','convoy-manage','convoy-stock','flood-check','flood-declare'].includes(job.action)||typeof job.requestId!=='string')throw Error('Déclaration invalide.');const {requestId,...payload}=job;const result=await api(payload);send({type:'uptep-convoy-result',ok:true,requestId,result,result_json:JSON.stringify(result)});}
    catch(e){send({type:'uptep-convoy-result',ok:false,requestId:job?.requestId,error:e.message,status:e.status||0});}return;
   }
   if(bridgeOnly){try{const collection=event.data.collection;if(!collection||!['buildings','research','army','economy','workers','hunts','hunts_seen'].includes(collection.group))throw Error('Relevé invalide.');await api({action:'collect',group:collection.group,values:collection.values,...(Array.isArray(collection.works)?{works:collection.works}:{})});send({type:'uptep-collection-result',ok:true,requestId:collection.requestId});}catch(e){send({type:'uptep-collection-result',ok:false,error:e.message,requestId:event.data.collection?.requestId});}return;}

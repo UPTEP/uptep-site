@@ -4,7 +4,8 @@ require_once __DIR__.'/bot-convoys.php';
 require_once __DIR__.'/game-works.php';
 require_once __DIR__.'/script-convoy-projection.php';
 require_once __DIR__.'/script-convoy-management.php';
-const SCRIPT_CONVOY_ACTIONS=['convoy-demands','convoy-pending','convoy-create','convoy-check','convoy-declare','convoy-list','convoy-detail','convoy-manage'];
+require_once __DIR__.'/script-convoy-stock.php';
+const SCRIPT_CONVOY_ACTIONS=['convoy-demands','convoy-pending','convoy-create','convoy-check','convoy-declare','convoy-list','convoy-detail','convoy-manage','convoy-stock'];
 function scriptConvoyIdentity(PDO $p,PDO $game,array $actor):array {
     $q=$p->prepare('SELECT discord_login_id::text,game_player_id::text,is_chaine FROM users WHERE id=? AND status=\'active\' AND script_enabled AND NOT must_change_password');$q->execute([$actor['id']]);$u=$q->fetch(PDO::FETCH_ASSOC);
     if(!$u||!$u['discord_login_id']||(string)$u['game_player_id']!==(string)$actor['game_player_id'])throw new DomainException('Ton compte UPTEP doit être associé à ton joueur et à ton compte Discord pour déclarer un convoi.',403);
@@ -23,7 +24,7 @@ function scriptConvoyResult(PDO $p,string $command,array $member,string $target,
     $q=$p->prepare('SELECT annule FROM convois_effectues WHERE id=?');$q->execute([$c['id']]);$cancelled=$q->fetchColumn();
     return ['declared'=>true,'convoy_id'=>(string)$c['id'],'demand_id'=>(string)$c['iddemande'],'cancelled'=>(bool)$cancelled];
 }
-// Public terrain plus a capacity estimate; never expose private resource stocks or army.
+// Public terrain plus a capacity estimate; never expose private resource stocks or army here (chefs: convoy-stock).
 function scriptConvoyProduction(array $player): array {
     $v=$player['field']??null;$tdc=is_string($v)&&preg_match('/\A(?:0|[1-9][0-9]{0,18})\z/',$v)&&strlen($v)<=strlen((string)PHP_INT_MAX)&&(strlen($v)<strlen((string)PHP_INT_MAX)||strcmp($v,(string)PHP_INT_MAX)<=0)?$v:null;
     return ['tdc'=>$tdc,'tdc_at'=>$player['imported_at']??null,'capacity_per_cycle'=>$tdc];
@@ -32,6 +33,7 @@ function scriptConvoyProduction(array $player): array {
 function scriptConvoys(PDO $p,PDO $game,array $actor,array $body):array {
     $action=$body['action']??'';if(!in_array($action,SCRIPT_CONVOY_ACTIONS,true))throw new DomainException('Action inconnue.',422);
     $member=scriptConvoyIdentity($p,$game,$actor);
+    if($action==='convoy-stock')return scriptConvoyStock($p,$game,$actor,$member,$body);
     if(in_array($action,['convoy-list','convoy-detail','convoy-manage'],true))return scriptConvoyManagement($p,$game,$member,$body);
     if(array_diff(array_keys($body),['action','pseudo','alliance','game_id','target','apples','wood','arrival','demand_id','confirmed','sent_at','request_key','object','level','wanted_date','wanted_time','auto_production']))throw new DomainException('Champ inconnu.',422);
     if($action==='convoy-create'){

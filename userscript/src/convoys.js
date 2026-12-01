@@ -117,7 +117,7 @@ function convoyNativeForm(doc,win,pseudo,order){
  for(const [key,value] of Object.entries({pseudo_convoi:order.target,nbNourriture:order.apples,nbMateriaux:order.wood,nbOuvriere:String(needed),input_nbNourriture:order.apples,input_nbMateriaux:order.wood,input_nbOuvriere:String(needed),ratio_nourriture:String(Number(apples)/Number(total)),convoi:form.querySelector('[name=convoi]')?.value||'Lancer le convoi'}))params.set(key,value);
  return params;
 }
-function mountConvoys(context,auth,serverTime,travelData=null){
+function mountConvoys(context,auth,serverTime,travelData=null,stockAccess=false){
  const {document:doc,window:win}=context;if(win.location.pathname.toLowerCase()!=='/commerce.php'||!auth)return ()=>{};
  const root=doc.getElementById('centre');if(!root)return ()=>{};
  const key='uptep-convoys-s5:'+context.pseudo,pending=new Set(),controllers=new Set(),estimateRows=new Map();let projectionRefreshAt=0,projectionRefreshing=false,projectionGeneration=0;let stopped=false,busy=false,reloading=false,transportDoc=doc;
@@ -153,6 +153,7 @@ function mountConvoys(context,auth,serverTime,travelData=null){
    if(/^\d{4}-\d{2}-\d{2}$/.test(d.date_souhaitee||''))note('📅 Date de validation souhaitée : '+uptepWantedLabel(d.date_souhaitee,d.heure_souhaitee));
    {const v=d.derniere_validation;note(v?`✅ Dernière demande validée : #${v.id} · ${v.objet||'Demande'}${v.niveau?' niv. '+v.niveau:''} · le ${uptepLaunchDate(v.date_validation)}`:'✅ Aucune demande validée auparavant');}management?.decorate(row,d);waiting.append(row);}if(!data.demands.length)waiting.append(el('p','Aucune demande en attente de validation.'));}
  if(typeof mountConvoyManagement==='function')management=mountConvoyManagement(context,{api,exclusive,addTab,status,box,tabs,refreshCurrent:async()=>{await load();if(activeTab==='pending')await loadPending();}});
+ const stock=stockAccess&&management&&typeof mountConvoyStock==='function'?mountConvoyStock(context,{api,management,box,now,isActive:()=>activeTab==='current'}):null;
  const requestForm=el('form'),requestFields={},requestNotice=el('p');requestForm.id='uptep-convoy-request-form';requestNotice.setAttribute('role','status');
  createPanel.append(el('p','Crée une demande pour '+context.pseudo+'. Elle apparaîtra en attente de validation.'),requestForm,requestNotice);
  for(const [name,label,type,value] of [['apples','Pommes','text','0'],['wood','Matériaux','text','0'],['object','Construction ou recherche','text',''],['level','Niveau','number','1'],['wanted_date','Date de validation souhaitée (facultative)','date',''],['wanted_time','Heure de validation souhaitée (facultative)','time',''],['auto_production','Auto production','checkbox','']]){
@@ -232,7 +233,7 @@ function mountConvoys(context,auth,serverTime,travelData=null){
   }));recovery.append(retry);
   if(record.state!=='game-sent'){const reset=el('button','J’ai vérifié : aucun convoi n’est parti');reset.type='button';reset.addEventListener('click',()=>exclusive(async()=>{const latest=read();if(!latest||latest.state==='done'||latest.state==='game-sent')throw Error('L’état a changé, recharge la page.');if(win.confirm('Après vérification dans le jeu : confirmes-tu qu’aucun convoi n’est parti ? Cette action autorise un nouvel envoi.')){win.localStorage.removeItem(key);status.textContent='Tu peux préparer un nouvel envoi.';}}));recovery.append(doc.createTextNode(' '),reset);}
  }
- async function load(){const generation=++projectionGeneration;const result=await api({action:'convoy-demands'});if(stopped||generation!==projectionGeneration)return;management?.acceptPermissions(result.permissions);list.replaceChildren();estimateRows.clear();projectionRefreshAt=Date.now();for(const d of result.demands){
+ async function load(){const generation=++projectionGeneration;const result=await api({action:'convoy-demands'});if(stopped||generation!==projectionGeneration)return;management?.acceptPermissions(result.permissions);list.replaceChildren();estimateRows.clear();stock?.reset();projectionRefreshAt=Date.now();for(const d of result.demands){
   const form=el('form'),heading=el('h3',`#${d.id} · ${d.target||d.pseudo_demandeur} · ${d.objet||'Demande'}${d.niveau?' niveau '+d.niveau:''}`);form.style.cssText='padding:10px 0;border-top:1px solid #b39b61;';heading.style.cssText='margin:0 0 6px;font-size:15px;line-height:1.35;';
   const metadata=el('div');metadata.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:4px 20px;margin:0 0 7px;';const remaining=el('p','Restant : ');remaining.style.margin='0';remaining.append(icon('apples'),doc.createTextNode(fmt(d.nbpomme_restant)+' pommes · '),icon('wood'),doc.createTextNode(fmt(d.nbmateriaux_restant)+' matériaux'));metadata.append(remaining);if(d.auto_production)heading.append(convoyAutoBadge(doc));form.append(heading,metadata,...uptepLaunchLines(doc,d,false));
   const players=travelData?.players||[],origin=players.find(p=>String(p.player_id)===String(travelData?.self)),target=players.find(p=>String(p.player_id)===String(d.iddemandeur))||players.find(p=>p.pseudo===d.target);
@@ -257,7 +258,7 @@ function mountConvoys(context,auth,serverTime,travelData=null){
    const baseline=projection?(projection.anchor_kind==='adjustment'?'Depuis l’ajustement du ':'Depuis la validation du ')+observed(projection.anchor_at)+'. Calcul au '+observed(projection.calculated_at)+', dernier export TdC : '+observed(projection.last_export_at)+'. ':'';
    productionBadge.title=(estimate.reason?estimate.reason+'. ':'')+baseline+'1 cycle = 30 min. '+(projection?'Production théorique écoulée : '+fmt(estimate.harvested??0n)+' ressources. Les convois sont déjà comptés dans le restant déclaré. ':'')+'Aucune modification du restant réel ni clôture automatique. Chaque demande est estimée séparément avec toute la capacité de récolte et une répartition ajustable entre ressources. Hors champignonnière, consommation, dépenses et entrepôts. Le TdC est supposé constant entre deux exports. '+'Base : TdC entièrement exploité (1 ressource par cm² par cycle de 30 min). Colonies internes UPTEP uniquement : le colonisé cède 20 % + 1 % par niveau d’étable du colonisateur, qui reçoit la même quantité. '+(estimate.capacity!==undefined?'Récolte nette estimée : '+fmt(estimate.capacity)+' par cycle. ':'')+(p?.capacity_per_cycle?.assumed_rates||projection?.assumed_rates?'Étable inconnue sur certaines périodes : hypothèse de 20 %, estimation approximative.':'');
   }
-  updateProduction(d);estimateRows.set(String(d.id),{form,update:updateProduction});metadata.append(tdcBadge,productionBadge);
+  updateProduction(d);estimateRows.set(String(d.id),{form,update:updateProduction});metadata.append(tdcBadge,productionBadge);stock?.add(metadata,d);
 
   const controls=el('div');controls.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;';form.append(controls);
   const inputs={};for(const [key,label] of [['apples','Pommes'],['wood','Matériaux']]){const wrap=el('label',label+' '),input=el('input');input.name=key;input.type='text';input.inputMode='decimal';input.value='0';input.required=true;input.style.cssText='box-sizing:border-box;width:110px;max-width:100%;margin:0;';wrap.style.cssText='display:inline-flex;align-items:center;gap:4px;';wrap.prepend(icon(key));wrap.append(input);controls.append(wrap);inputs[key]=input;}
@@ -290,7 +291,7 @@ function mountConvoys(context,auth,serverTime,travelData=null){
    finally{maxButton.disabled=busy||maxButton.dataset.unavailable==='1';}
   });
   form.addEventListener('submit',event=>{event.preventDefault();try{const order={demand_id:String(d.id),target:d.target,apples:convoyInputNumber(inputs.apples.value),wood:convoyInputNumber(inputs.wood.value)};if(BigInt(order.apples)+BigInt(order.wood)===0n)throw Error('Renseigne une quantité à envoyer.');send(order);}catch(e){status.textContent=e.message;}});list.append(form);
- }if(!result.demands.length)list.append(el('p','Aucune demande validée en cours.'));}
+ }if(!result.demands.length)list.append(el('p','Aucune demande validée en cours.'));stock?.load();}
  // Refresh hourly without replacing forms, amounts being typed or the open editor.
  async function refreshProjections(){
   if(stopped||busy||projectionRefreshing||Date.now()-projectionRefreshAt<3600000)return;projectionRefreshing=true;const generation=projectionGeneration;
@@ -300,5 +301,5 @@ function mountConvoys(context,auth,serverTime,travelData=null){
  }
  const projectionTimer=win.setInterval(refreshProjections,3600000);win.addEventListener('focus',refreshProjections);
  refresh.addEventListener('click',()=>exclusive(async()=>{await load();if(activeTab==='pending')await loadPending();else if(!['current','create'].includes(activeTab))await management?.refresh(activeTab);}));showRecovery();load().catch(e=>{if(!stopped)status.textContent=e.message;});
- return ()=>{stopped=true;win.clearInterval(projectionTimer);win.removeEventListener('focus',refreshProjections);management?.cleanup();for(const cancel of [...pending])cancel();for(const controller of controllers)controller.abort();box.remove();};
+ return ()=>{stopped=true;win.clearInterval(projectionTimer);win.removeEventListener('focus',refreshProjections);stock?.cleanup();management?.cleanup();for(const cancel of [...pending])cancel();for(const controller of controllers)controller.abort();box.remove();};
 }
