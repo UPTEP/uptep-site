@@ -66,7 +66,10 @@ function scriptConvoys(PDO $p,PDO $game,array $actor,array $body):array {
             // Requester's latest validated demand, to sort pending ones by who waited longest.
             if($action==='convoy-pending'){$lastValidated??=$p->prepare('SELECT id::text,objet,niveau,date_validation FROM demandes_convois WHERE iddemandeur=?::bigint AND id<>?::bigint AND date_validation IS NOT NULL'.$hidden.' ORDER BY date_validation DESC,id DESC LIMIT 1');$lastValidated->execute([$row['iddemandeur'],$row['id']]);$last=$lastValidated->fetch(PDO::FETCH_ASSOC);if($last)$last['date_validation']=(new DateTimeImmutable($last['date_validation']))->format('c');$row['derniere_validation']=$last?:null;}
         }unset($row);
-        return ['demands'=>$rows,'permissions'=>['is_chaine'=>$member['is_chaine'],'player_id'=>(string)$member['id']]];
+        $out=['demands'=>$rows,'permissions'=>['is_chaine'=>$member['is_chaine'],'player_id'=>(string)$member['id']]];
+        // Chefs get the stocks with the list, which saves them a second call. Never at the expense of the list.
+        if($action==='convoy-demands'&&memberReportAllowed($p,$actor))try{$out['stock']=scriptConvoyStock($p,$game,$actor,$member,[]);}catch(Throwable $e){error_log('UPTEP convoy stock: '.$e->getMessage());}
+        return $out;
     }
     if($action==='convoy-check'){
         $checked=botNumber($body['demand_id']??null,true);if(in_array($checked,botHiddenDemandIds($p,(string)$member['id']),true))throw new DomainException('Demande introuvable.',404);

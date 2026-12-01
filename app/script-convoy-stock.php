@@ -11,10 +11,15 @@ require_once __DIR__.'/resource-balance.php';
 function scriptConvoyStock(PDO $p,PDO $game,array $actor,array $member,array $body,?DateTimeImmutable $now=null): array {
     // Same right as the member reports, read again in the database on every request.
     if(!memberReportAllowed($p,$actor))throw new DomainException('Le droit chef actif en base est nécessaire.',403);
-    if(array_diff(array_keys($body),['action','pseudo','alliance']))throw new DomainException('Champ inconnu.',422);
-    $now??=new DateTimeImmutable();$viewer=(string)$member['id'];
+    if(array_diff(array_keys($body),['action','pseudo','alliance','demand_id']))throw new DomainException('Champ inconnu.',422);
+    $now??=new DateTimeImmutable();$viewer=(string)$member['id'];$opened=null;
+    // The pop-up of one demand: its current state comes along, in a single call.
+    if(isset($body['demand_id'])){
+        $id=botNumber($body['demand_id'],true);if(in_array($id,botHiddenDemandIds($p,$viewer),true))throw new DomainException('Demande introuvable.',404);
+        $opened=botDemand($p,$id);if($opened['serveur']!=='s5')throw new DomainException('Demande S5 introuvable.',404);
+    }
     $players=$p->query("SELECT DISTINCT iddemandeur::text FROM demandes_convois WHERE serveur='s5' AND valide AND NOT fini AND NOT annulee".botHiddenSql($p,$viewer,'id'))->fetchAll(PDO::FETCH_COLUMN);
-    $out=['players'=>[],'now'=>$now->format(DATE_ATOM)];if(!$players)return $out;
+    $out=['players'=>[],'now'=>$now->format(DATE_ATOM)]+($opened?['demand'=>$opened,'permissions'=>['is_chaine'=>(bool)$member['is_chaine'],'player_id'=>$viewer]]:[]);if(!$players)return $out;
     $in=implode(',',array_fill(0,count($players),'?'));
     foreach($players as $id)$out['players'][$id]=['reading'=>null,'estimate'=>null,'incoming'=>[]];
 

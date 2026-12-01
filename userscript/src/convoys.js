@@ -291,7 +291,7 @@ function mountConvoys(context,auth,serverTime,travelData=null,stockAccess=false)
    finally{maxButton.disabled=busy||maxButton.dataset.unavailable==='1';}
   });
   form.addEventListener('submit',event=>{event.preventDefault();try{const order={demand_id:String(d.id),target:d.target,apples:convoyInputNumber(inputs.apples.value),wood:convoyInputNumber(inputs.wood.value)};if(BigInt(order.apples)+BigInt(order.wood)===0n)throw Error('Renseigne une quantité à envoyer.');send(order);}catch(e){status.textContent=e.message;}});list.append(form);
- }if(!result.demands.length)list.append(el('p','Aucune demande validée en cours.'));stock?.load();}
+ }if(!result.demands.length)list.append(el('p','Aucune demande validée en cours.'));stock?.accept(result.stock);}
  // Refresh hourly without replacing forms, amounts being typed or the open editor.
  async function refreshProjections(){
   if(stopped||busy||projectionRefreshing||Date.now()-projectionRefreshAt<3600000)return;projectionRefreshing=true;const generation=projectionGeneration;
