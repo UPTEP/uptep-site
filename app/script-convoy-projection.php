@@ -31,6 +31,11 @@ function scriptConvoyHarvestSegments(string $anchor,string $now,array $terrain):
  $append(max(0,$total+1-$cursor));
  return ['elapsed_cycles'=>(string)$total,'segments'=>$segments,'history_complete'=>$complete,'assumed_rates'=>$approximate];
 }
+/** "Relais …" demands are open for weeks with billions asked: an end date means nothing there, and replaying the whole
+ * history since their validation was most of the cost of the convoy page. They get no estimate. */
+function scriptConvoyRelay(?string $object): bool {return preg_match('/\A\s*relais\b/iu',(string)$object)===1;}
+/** Production of a relay: the terrain only. Without a capacity, userscripts and bots show no estimate. */
+function scriptConvoyRelayProduction(array $production): array {return ['capacity_per_cycle'=>null,'colonies_included'=>true,'relay'=>true]+$production;}
 function scriptConvoyProjection(PDO $p,PDO $game,array $d,string $now): array {
  $anchor=$d['date_validation'];$kind='validation';
  if(!empty($d['adjusted_at'])&&new DateTimeImmutable($d['adjusted_at'])>new DateTimeImmutable($anchor)){$anchor=$d['adjusted_at'];$kind='adjustment';}

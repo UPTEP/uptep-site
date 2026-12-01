@@ -252,6 +252,7 @@ function mountConvoys(context,auth,serverTime,travelData=null,stockAccess=false)
    const estimate=convoyProductionEstimate(updated),p=updated.production,projection=p?.projection;
    remaining.replaceChildren(doc.createTextNode('Restant : '),icon('apples'),doc.createTextNode(fmt(updated.nbpomme_restant)+' pommes · '),icon('wood'),doc.createTextNode(fmt(updated.nbmateriaux_restant)+' matériaux'));
    tdcBadge.textContent=estimate.tdc===null?'TdC : inconnu':'TdC : '+fmt(estimate.tdc)+' cm²';tdcBadge.title='Dernier TdC connu · relevé du '+observed(p?.tdc_at)+'.';
+   productionBadge.style.display=p?.relay?'none':'inline-block';
    productionBadge.textContent=estimate.cycles===null?'Production : estimation indisponible':estimate.cycles===0n?'Production théorique suffisante':'Estimation : '+estimate.cycles.toLocaleString('fr-FR')+' cycle'+(estimate.cycles===1n?'':'s')+' · ≈ '+convoyProductionMinutes(estimate.minutes)+' (théorique)';
    if(p?.capacity_per_cycle?.assumed_rates||projection?.assumed_rates)productionBadge.textContent+=' · étable inconnue';
    if(estimate.finish_at!==null&&estimate.finish_at!==undefined)productionBadge.textContent+=' · fin vers '+observed(new Date(estimate.finish_at).toISOString());

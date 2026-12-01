@@ -13,3 +13,6 @@ $r=scriptConvoyHarvestSegments('2026-10-18T11:15:00Z',$b,[sample('09:00:00','100
 $r=scriptConvoyHarvestSegments('2026-10-18T10:00:00.500Z','2026-10-18T10:30:00.499Z',[sample('09:00:00','100')]);checkProjection($r['elapsed_cycles']==='0','fractional validation timestamps preserved');
 $r=scriptConvoyHarvestSegments($a,$b,[sample('09:00:00','0')]);checkProjection($r['segments']===[['cycles'=>'4','capacity_per_cycle'=>'0']],'zero terrain preserved');
 echo "Historical cycles OK: changing terrain, exact boundaries, fractional timestamps, missing history, adjustment baseline and zero capacity.\n";
+foreach(['Relais Est - Achak'=>true,'Relais Sud- Nythrakar'=>true,' relais nord'=>true,'RELAIS'=>true,'Solarium'=>false,'Relaisse'=>false,'Couveuse (relais)'=>false,''=>false] as $object=>$expected)checkProjection(scriptConvoyRelay((string)$object)===$expected,'relay: '.$object);
+checkProjection(!scriptConvoyRelay(null)&&scriptConvoyRelayProduction(['tdc'=>'80','capacity_per_cycle'=>'80'])===['capacity_per_cycle'=>null,'colonies_included'=>true,'relay'=>true,'tdc'=>'80'],'relay: terrain kept, no estimate');
+echo "relay OK\n";

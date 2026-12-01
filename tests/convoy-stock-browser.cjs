@@ -6,6 +6,7 @@ const root=path.resolve(__dirname,'..'),read=f=>fs.readFileSync(path.join(root,f
 const ago=h=>new Date(Date.now()-h*3600000).toISOString().replace(/\.\d+Z$/,'+00:00');
 const demand=(id,player,objet)=>({id,target:'J'+player,pseudo_demandeur:'J'+player,iddemandeur:player,objet,niveau:17,nbpomme_restant:'0',nbmateriaux_restant:'63336047',nbpomme_original:'0',nbmateriaux_original:'131072000',valide:true,fini:false,annulee:false,version_modification:'v',date_demande:ago(50),ajustements:[],production:{tdc:'283674',capacity_per_cycle:'283674'}});
 const demands=[demand('870','43','Laboratoire'),demand('867','679','Solarium'),demand('702','1338','Relais')];
+demands[2].production={tdc:'144201',capacity_per_cycle:null,colonies_included:true,relay:true};
 const convoy=(id,demand_id,sender,wood,h)=>({id,demand_id,objet:demand_id==='870'?'Laboratoire':'Relais Sud',niveau:17,sender,apples:'0',wood,arrival:ago(-h)});
 const players=()=>({
  43:{reading:{apples:'9141079',wood:'30722846',at:ago(9.2)},estimate:{apples:'9141079',wood:'53785219',production:'3410254',cycles:17,received:{apples:'0',wood:'19652119'},sent:{apples:'0',wood:'0'}},incoming:[convoy('1','870','Ami',"8762234",1),convoy('2','703','Autre',"1000000",3)]},
@@ -40,6 +41,7 @@ const players=()=>({
  t=await open(true);const {page,state,calls}=t;await page.waitForFunction(()=>document.querySelector('.uptep-convoy-stock')?.textContent.includes('≈'));
  assert.deepEqual(await texts(page),['Stock ≈ 53 785 219 matériaux · 9 141 079 pommes · relevé il y a 9 h · 🚚 9 762 234 matériaux en route','Stock inconnu · rien en route','Ancien stock : 7 000 matériaux · 5 pommes · relevé il y a 3 j · rien en route']);
  assert.deepEqual(calls,['convoy-demands'],'the stock comes with the list');assert.deepEqual([...new Set(t.assets)],['/assets/portal.js'],'the bridge only loads portal.js');
+ assert.deepEqual(await page.$$eval('.uptep-convoy-production',es=>es.map(e=>getComputedStyle(e).display!=='none')),[true,true,false],'no production estimate on a relay');assert.match(await page.$$eval('.uptep-convoy-tdc',es=>es[2].textContent.replace(/\s/g,'')),/144201/);
  await page.type('#uptep-convoys-panel-current input[name=wood]','12');
  if(shots)await (await page.$('#uptep-convoys')).screenshot({path:shots+'/stock-list.png'});
  state.players['43'].incoming.push(convoy('3','870','Dernier','500000',5));
