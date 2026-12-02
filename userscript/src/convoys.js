@@ -153,7 +153,7 @@ function mountConvoys(context,auth,serverTime,travelData=null,stockAccess=false)
    if(/^\d{4}-\d{2}-\d{2}$/.test(d.date_souhaitee||''))note('📅 Date de validation souhaitée : '+uptepWantedLabel(d.date_souhaitee,d.heure_souhaitee));
    {const v=d.derniere_validation;note(v?`✅ Dernière demande validée : #${v.id} · ${v.objet||'Demande'}${v.niveau?' niv. '+v.niveau:''} · le ${uptepLaunchDate(v.date_validation)}`:'✅ Aucune demande validée auparavant');}management?.decorate(row,d);waiting.append(row);}if(!data.demands.length)waiting.append(el('p','Aucune demande en attente de validation.'));}
  if(typeof mountConvoyManagement==='function')management=mountConvoyManagement(context,{api,exclusive,addTab,status,box,tabs,refreshCurrent:async()=>{await load();if(activeTab==='pending')await loadPending();}});
- const stock=stockAccess&&management&&typeof mountConvoyStock==='function'?mountConvoyStock(context,{api,management,box,now,isActive:()=>activeTab==='current'}):null;
+ const stock=stockAccess&&management&&typeof mountConvoyStock==='function'?mountConvoyStock(context,{api,management,box,now,isActive:()=>activeTab==='current',changed:()=>estimateRows.forEach(view=>view.limit())}):null;
  const requestForm=el('form'),requestFields={},requestNotice=el('p');requestForm.id='uptep-convoy-request-form';requestNotice.setAttribute('role','status');
  createPanel.append(el('p','Crée une demande pour '+context.pseudo+'. Elle apparaîtra en attente de validation.'),requestForm,requestNotice);
  for(const [name,label,type,value] of [['apples','Pommes','text','0'],['wood','Matériaux','text','0'],['object','Construction ou recherche','text',''],['level','Niveau','number','1'],['wanted_date','Date de validation souhaitée (facultative)','date',''],['wanted_time','Heure de validation souhaitée (facultative)','time',''],['auto_production','Auto production','checkbox','']]){
@@ -210,10 +210,13 @@ function mountConvoys(context,auth,serverTime,travelData=null,stockAccess=false)
   const {anchor,...sent}=record.sent;const result=await api({action:'convoy-declare',...sent,demand_id:record.order.demand_id,sent_at:record.at,confirmed:true});
   record.state='done';record.result=result;save(record);if(!stopped){status.textContent='✓ Convoi envoyé et déclaré. Actualisation de la page…';reloading=true;win.location.replace('/commerce.php');}
  }
- async function send(order){await exclusive(async()=>{
+ async function send(order,{force=false,adjusted}={}){await exclusive(async()=>{
   const existing=read();if(existing&&existing.state!=='done')throw Error('Un envoi précédent doit être vérifié ou déclaré avant de continuer.');
-  status.textContent='Vérification de la demande, des ressources et des ouvrières…';const readiness=await api({action:'convoy-check',...order});alive();
+  status.textContent='Vérification de la demande, des ressources et des ouvrières…';if(force&&!win.confirm('Cette demande est verrouillée : le stock simulé et les convois en route la couvrent déjà. Envoyer quand même ?')){status.textContent='Envoi annulé.';return;}
+  const readiness=await api({action:'convoy-check',...order,adjust:true,...(force?{force:true}:{})});alive();
   if(readiness.auto_production)throw Error('Envoi désactivé : cette demande est en auto production.');
+  // At most what is missing is sent (known again at this instant: someone may have sent meanwhile).
+  if(readiness.envoi&&(readiness.envoi.apples!==order.apples||readiness.envoi.wood!==order.wood)){order={...order,apples:readiness.envoi.apples,wood:readiness.envoi.wood};adjusted?.(order);}
   const excess=readiness.overage;if(excess&&(BigInt(excess.pommes)>0n||BigInt(excess.materiaux)>0n)&&!win.confirm('Attention, le montant envoyé dépasse le restant demandé de '+fmt(excess.pommes)+' pommes et '+fmt(excess.materiaux)+' matériaux. Confirmer cet envoi ?')){status.textContent='Envoi annulé. Tu peux modifier les quantités.';return;}
   const before=gameDocument(await game());transportDoc=before;const params=convoyNativeForm(before,win,context.pseudo,order);alive();
   const record={state:'sending',at:iso(),order,before:readCommerceConvoys(before,win.location.href,now()).map(r=>r.game_id)};save(record);
@@ -233,70 +236,220 @@ function mountConvoys(context,auth,serverTime,travelData=null,stockAccess=false)
   }));recovery.append(retry);
   if(record.state!=='game-sent'){const reset=el('button','J’ai vérifié : aucun convoi n’est parti');reset.type='button';reset.addEventListener('click',()=>exclusive(async()=>{const latest=read();if(!latest||latest.state==='done'||latest.state==='game-sent')throw Error('L’état a changé, recharge la page.');if(win.confirm('Après vérification dans le jeu : confirmes-tu qu’aucun convoi n’est parti ? Cette action autorise un nouvel envoi.')){win.localStorage.removeItem(key);status.textContent='Tu peux préparer un nouvel envoi.';}}));recovery.append(doc.createTextNode(' '),reset);}
  }
- async function load(){const generation=++projectionGeneration;const result=await api({action:'convoy-demands'});if(stopped||generation!==projectionGeneration)return;management?.acceptPermissions(result.permissions);list.replaceChildren();estimateRows.clear();stock?.reset();projectionRefreshAt=Date.now();for(const d of result.demands){
-  const form=el('form'),heading=el('h3',`#${d.id} · ${d.target||d.pseudo_demandeur} · ${d.objet||'Demande'}${d.niveau?' niveau '+d.niveau:''}`);form.style.cssText='padding:10px 0;border-top:1px solid #b39b61;';heading.style.cssText='margin:0 0 6px;font-size:15px;line-height:1.35;';
-  const metadata=el('div');metadata.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:4px 20px;margin:0 0 7px;';const remaining=el('p','Restant : ');remaining.style.margin='0';remaining.append(icon('apples'),doc.createTextNode(fmt(d.nbpomme_restant)+' pommes · '),icon('wood'),doc.createTextNode(fmt(d.nbmateriaux_restant)+' matériaux'));metadata.append(remaining);if(d.auto_production)heading.append(convoyAutoBadge(doc));form.append(heading,metadata,...uptepLaunchLines(doc,d,false));
+ // A demand is a card: one bar per resource asked (stock simulé, en route, manquant) with what is missing on the right,
+ // the calculation behind "Détails". A covered demand folds to one line until it is opened. Resources not asked are
+ // left out. The filter only hides cards: amounts being typed stay.
+ const KINDS=[['apples','Pommes','pommes','nbpomme'],['wood','Matériaux','matériaux','nbmateriaux']],openDetails=new Set(),openCovered=new Set();
+ const big=v=>{try{return BigInt(v??0);}catch{return 0n;}},share=(part,whole)=>whole>0n?Math.max(0,Math.min(100,Number(part*10000n/whole)/100)):0;
+ const shortDate=at=>new Date(at).toLocaleString('fr-FR',{timeZone:'Europe/Paris',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+ const percent=n=>n.toLocaleString('fr-FR',{maximumFractionDigits:n<10&&n>0?1:0})+' %';
+ const cardStyle=el('style');cardStyle.textContent=`#uptep-convoys .uptep-convoy-filters{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px;margin:4px 0 10px}
+#uptep-convoys .uptep-convoy-filters [role=group]{display:inline-flex;border:1px solid #887749;border-radius:5px;overflow:hidden}
+#uptep-convoys .uptep-convoy-filters [role=group] button{margin:0!important;padding:5px 12px!important;border:0!important;border-right:1px solid #887749!important;border-radius:0!important;font-size:12px!important}
+#uptep-convoys .uptep-convoy-filters [role=group] button:last-child{border-right:0!important}
+#uptep-convoys .uptep-convoy-filters button[aria-pressed=true]{background:#525543!important;color:#fff3d3!important}
+#uptep-convoys .uptep-convoy-legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11px;color:#5d5233}
+#uptep-convoys .uptep-convoy-legend span{display:inline-flex;align-items:center;gap:5px}#uptep-convoys .uptep-convoy-legend i{display:inline-block;width:18px;height:9px;border-radius:3px}
+#uptep-convoys .uptep-card{margin:0 0 10px;padding:11px 14px 9px;border:1px solid #b09a5e;border-radius:6px;background:#ffffff2e;box-shadow:0 1px 2px #5e4d1f1f}
+#uptep-convoys .uptep-card[hidden]{display:none}
+#uptep-convoys .uptep-card-covered{background:#ffffff17;padding-bottom:10px}
+#uptep-convoys .uptep-card-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 9px}
+#uptep-convoys .uptep-card-head h3{margin:0;font:700 15px/1.35 Georgia,'Times New Roman',serif;color:#33291a}
+#uptep-convoys .uptep-chip{display:inline-block;padding:1px 9px;border-radius:10px;font:700 11px/1.55 Verdana,sans-serif;white-space:nowrap;background:#dfae52;color:#3b2f1e}
+#uptep-convoys .uptep-chip[data-kind=covered]{background:#6c8457;color:#fff}#uptep-convoys .uptep-chip[data-kind=relay]{background:#ffffff40;box-shadow:inset 0 0 0 1px #887749}
+#uptep-convoys .uptep-card-meta{display:flex;gap:4px 12px;margin-left:auto;font-size:11px;color:#5d5233;white-space:nowrap}
+#uptep-convoys .uptep-card-wait{flex-basis:100%;display:flex;align-items:center;gap:4px 12px}#uptep-convoys .uptep-card-wait[hidden]{display:none}#uptep-convoys .uptep-convoy-lock{flex:1;margin:0;font-size:12px;color:#4d4429}
+#uptep-convoys .uptep-card[data-collapsed="1"] .uptep-card-body{display:none}
+#uptep-convoys .uptep-card-body>p:not([class]){margin:4px 0 0!important}
+#uptep-convoys .uptep-card-bars{margin:6px 0 0}
+#uptep-convoys .uptep-res{display:grid;grid-template-columns:112px minmax(0,1fr) 11.5em;align-items:end;gap:2px 14px;padding:5px 0}
+#uptep-convoys .uptep-res-name{display:flex;align-items:center;font-weight:700;padding-bottom:1px}
+#uptep-convoys .uptep-res-figures{font-size:12px;font-variant-numeric:tabular-nums;margin-bottom:3px}
+#uptep-convoys .uptep-res-figures b{font-weight:700}#uptep-convoys .uptep-num-stock{color:#3c6629}#uptep-convoys .uptep-num-route{color:#94640f}
+#uptep-convoys .uptep-res-figures small{color:#6a5e3c;font-size:11px;margin-left:6px}
+#uptep-convoys .uptep-bar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:#f4ead0;box-shadow:inset 0 0 0 1px #a8452f8c}
+#uptep-convoys .uptep-bar i,#uptep-convoys .uptep-convoy-legend i{display:block}
+#uptep-convoys .uptep-seg-stock{background:#4f7a3a}#uptep-convoys .uptep-seg-route{background:repeating-linear-gradient(135deg,#c08a2e 0 5px,#dcae55 5px 10px)}
+#uptep-convoys .uptep-seg-gap{background:#f4ead0;box-shadow:inset 0 0 0 1px #a8452f}#uptep-convoys .uptep-seg-cut{background:repeating-linear-gradient(135deg,#c9bc96 0 4px,#ddd2b1 4px 8px)}
+#uptep-convoys .uptep-res-gap{font-weight:700;font-size:14px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;color:#3b2f1e}
+#uptep-convoys .uptep-res-gap.is-missing{color:#8e3521}#uptep-convoys .uptep-res-gap.is-ok{color:#3c6629}
+#uptep-convoys .uptep-card-note{margin:2px 0 0;font-size:12px;color:#5d5233}
+#uptep-convoys .uptep-card-form{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:9px;padding-top:9px;border-top:1px solid #b09a5e8c}
+#uptep-convoys .uptep-card-form label{display:inline-flex;align-items:center;gap:4px}#uptep-convoys .uptep-card-form label[hidden]{display:none}
+#uptep-convoys .uptep-card-form input{box-sizing:border-box;width:118px;margin:0;padding:4px 6px;border:1px solid #938355;border-radius:3px;background:#fbf5e2;font:12px Verdana,sans-serif;font-variant-numeric:tabular-nums}
+#uptep-convoys .uptep-card button.uptep-link{background:none!important;border-color:transparent!important;color:#33291a!important;text-decoration:underline;text-underline-offset:2px;padding:4px 3px!important}
+#uptep-convoys .uptep-card button.uptep-link:hover:not(:disabled){background:#ffffff40!important}
+#uptep-convoys .uptep-card-more{margin-left:auto!important}
+#uptep-convoys .uptep-card-after{margin:5px 0 0;font-size:12px;color:#5d5233}#uptep-convoys .uptep-card-after.is-ok{color:#3c6629;font-weight:700}
+#uptep-convoys .uptep-convoy-max{margin:4px 0 0;font-size:12px;line-height:1.4}
+#uptep-convoys .uptep-card-details{margin:8px 0 2px;padding:8px 11px;border:1px solid #b09a5e8c;border-radius:5px;background:#ffffff26}
+#uptep-convoys .uptep-card-details[hidden]{display:none}
+#uptep-convoys .uptep-calc{width:100%;max-width:620px;border-collapse:collapse;font-size:12px}
+#uptep-convoys .uptep-calc th,#uptep-convoys .uptep-calc td{padding:4px 6px;border-bottom:1px solid #b09a5e66;background:none;color:inherit;text-align:right;font-variant-numeric:tabular-nums;font-weight:400}
+#uptep-convoys .uptep-calc th[scope=row],#uptep-convoys .uptep-calc thead th:first-child{text-align:left}#uptep-convoys .uptep-calc thead th{font-weight:700;white-space:nowrap}
+#uptep-convoys .uptep-calc .is-sub th{padding-left:20px;color:#5d5233}#uptep-convoys .uptep-calc .is-sum>*{font-weight:700}
+#uptep-convoys .uptep-calc .is-missing>*{font-weight:700;color:#8e3521;border-bottom:0}
+#uptep-convoys .uptep-card-details p{margin:6px 0 0;font-size:11px;color:#5d5233}#uptep-convoys .uptep-card-details p.uptep-card-prod{font-size:12px;color:#33291a}
+#uptep-convoys .uptep-card-foot{margin:6px 0 0;font-size:11px;color:#5d5233}#uptep-convoys .uptep-card-foot[hidden]{display:none}
+@media(max-width:620px){#uptep-convoys .uptep-res{grid-template-columns:minmax(0,1fr) auto}#uptep-convoys .uptep-res-gap{font-size:13px}#uptep-convoys .uptep-res-main{grid-column:1/-1;grid-row:2}#uptep-convoys .uptep-card-meta{margin-left:0}}`;box.append(cardStyle);
+ let filter='all';try{const saved=win.localStorage.getItem('uptep-convoys-filter');if(['todo','covered','all'].includes(saved))filter=saved;}catch{}
+ const filterBar=el('div'),filterGroup=el('div'),legend=el('div'),emptyFilter=el('p','Aucune demande dans ce filtre.'),filterButtons={};
+ filterBar.className='uptep-convoy-filters';filterGroup.setAttribute('role','group');filterGroup.setAttribute('aria-label','Filtrer les demandes');legend.className='uptep-convoy-legend';legend.setAttribute('aria-hidden','true');emptyFilter.className='uptep-convoy-empty';
+ for(const [id,label] of [['todo','À compléter'],['covered','Couvertes'],['all','Toutes']]){const b=el('button');b.type='button';b.dataset.filter=id;b.addEventListener('click',()=>{filter=id;try{win.localStorage.setItem('uptep-convoys-filter',id);}catch{}applyFilter();});filterButtons[id]={button:b,label};filterGroup.append(b);}
+ filterBar.append(filterGroup,legend);
+ function applyFilter(){
+  const views=[...estimateRows.values()],count={todo:0,covered:0,all:views.length};let visible=0;for(const v of views)count[v.covered()?'covered':'todo']++;
+  for(const [id,{button,label}] of Object.entries(filterButtons)){button.textContent=label+' ('+count[id]+')';button.setAttribute('aria-pressed',String(filter===id));}
+  for(const v of views){const on=filter==='all'||(filter==='covered')===v.covered();v.form.hidden=!on;if(on)visible++;}
+  filterBar.hidden=!views.length;emptyFilter.hidden=!views.length||visible>0;
+  const keys=stock?.allowed()?[['stock','Stock simulé'],['route','En route'],['gap','Manquant']]:[['stock','Couvert ou envoyé'],['gap','Manquant']];
+  if(legend.dataset.keys!==keys.join()){legend.dataset.keys=keys.join();legend.replaceChildren(...keys.map(([k,t])=>{const s=el('span',t),i=el('i');i.className='uptep-seg-'+k;s.prepend(i);return s;}));}
+ }
+ async function load(){const generation=++projectionGeneration;const result=await api({action:'convoy-demands'});if(stopped||generation!==projectionGeneration)return;management?.acceptPermissions(result.permissions);list.replaceChildren(filterBar,emptyFilter);estimateRows.clear();stock?.reset();projectionRefreshAt=Date.now();for(const d of result.demands){
+  const id=String(d.id),form=el('form'),head=el('div'),heading=el('h3',`#${d.id} · ${d.target||d.pseudo_demandeur} · ${d.objet||'Demande'}${d.niveau?' niveau '+d.niveau:''}`),chip=el('span'),meta=el('div');
+  form.className='uptep-card';form.dataset.demand=id;head.className='uptep-card-head';chip.className='uptep-chip';meta.className='uptep-card-meta';head.append(heading,chip);if(d.auto_production)head.append(convoyAutoBadge(doc));head.append(meta);form.append(head);
   const players=travelData?.players||[],origin=players.find(p=>String(p.player_id)===String(travelData?.self)),target=players.find(p=>String(p.player_id)===String(d.iddemandeur))||players.find(p=>p.pseudo===d.target);
   const travel=typeof chaineTravel==='function'?chaineTravel(origin,target,travelData?.attack_speed):{seconds:null,distance:null};
-  const travelLine=el('p');travelLine.className='uptep-convoy-travel';travelLine.style.cssText='display:inline-block;margin:0;padding:3px 8px;border:1px solid #887749;border-radius:10px;background:#525543;color:#fff3d3;font-size:12px;line-height:1.3;';
+  const travelLine=el('span'),tdcBadge=el('span');travelLine.className='uptep-convoy-travel';tdcBadge.className='uptep-convoy-tdc';meta.append(travelLine,tdcBadge);
   if(travel.seconds!==null){travelLine.textContent='Trajet : '+chaineTravelDuration(travel.seconds);travelLine.title='Vitesse d’attaque '+travelData.attack_speed+(travelData.research_synced_at?' · niveau relevé le '+new Date(travelData.research_synced_at).toLocaleString('fr-FR',{timeZone:'Europe/Paris'}):'')+' · calcul à partir des coordonnées connues.';}
-  else travelLine.textContent=travel.distance===null?'Temps de trajet indisponible : coordonnées du joueur manquantes.':'Temps de trajet indisponible : synchronise ton laboratoire ou renseigne ta vitesse d’attaque dans Mes stats.';
-  metadata.append(travelLine);
-  const tdcBadge=el('span'),productionBadge=el('span');tdcBadge.className='uptep-convoy-tdc';productionBadge.className='uptep-convoy-production';
-  for(const badge of [tdcBadge,productionBadge])badge.style.cssText='display:inline-block;padding:3px 8px;border:1px solid #a48f54;border-radius:10px;background:#ffffff25;font-size:11px;line-height:1.3;';
+  else{travelLine.textContent='Trajet : inconnu';travelLine.title=travel.distance===null?'Coordonnées du joueur manquantes.':'Synchronise ton laboratoire ou renseigne ta vitesse d’attaque dans Mes stats.';}
+  const lockLine=el('p'),fold=el('button');const wait=el('div');wait.className='uptep-card-wait';wait.hidden=true;lockLine.className='uptep-convoy-lock';lockLine.hidden=true;fold.type='button';fold.className='uptep-link uptep-card-fold';fold.hidden=true;wait.append(lockLine,fold);head.append(wait);
+  const body=el('div'),bars=el('div'),note=el('p'),controls=el('div'),after=el('p'),maxInfo=el('p'),details=el('div'),workforce=el('p'),workerText=el('span');
+  body.className='uptep-card-body';bars.className='uptep-card-bars';note.className='uptep-convoy-production uptep-card-note';controls.className='uptep-card-form';after.className='uptep-card-after';after.setAttribute('aria-live','polite');after.hidden=true;
+  maxInfo.className='uptep-convoy-max';maxInfo.setAttribute('aria-live','polite');maxInfo.hidden=true;details.className='uptep-card-details';details.id='uptep-card-details-'+id;details.hidden=!openDetails.has(id);
+  workforce.className='uptep-convoy-workers uptep-card-foot';workforce.setAttribute('aria-live','polite');workforce.append(icon('workers'),workerText);
+  body.append(...uptepLaunchLines(doc,d,false),bars,note,controls,after,maxInfo,details,workforce);form.append(body);
+  fold.addEventListener('click',()=>{if(openCovered.has(id))openCovered.delete(id);else openCovered.add(id);paint();});
   const observed=value=>value?new Date(value+(String(value).includes('T')||/[+Z]/.test(value)?'':'Z')).toLocaleString('fr-FR',{timeZone:'Europe/Paris'}):'date inconnue';
-  let sendButton=null,sendNotice=null,maxButton=null;
-  function updateSending(updated){if(!sendButton)return;const unavailable=updated.self||!updated.target||updated.auto_production;for(const node of [sendButton,maxButton]){if(!node)continue;node.disabled=!!unavailable||busy;if(unavailable)node.dataset.unavailable='1';else delete node.dataset.unavailable;}sendButton.title=updated.auto_production?'Envoi désactivé : auto production.':'';sendNotice.textContent=updated.auto_production?'Envoi désactivé : auto production.':'';}
-  function updateProduction(updated){
-   updateSending(updated);
-   const estimate=convoyProductionEstimate(updated),p=updated.production,projection=p?.projection;
-   remaining.replaceChildren(doc.createTextNode('Restant : '),icon('apples'),doc.createTextNode(fmt(updated.nbpomme_restant)+' pommes · '),icon('wood'),doc.createTextNode(fmt(updated.nbmateriaux_restant)+' matériaux'));
-   tdcBadge.textContent=estimate.tdc===null?'TdC : inconnu':'TdC : '+fmt(estimate.tdc)+' cm²';tdcBadge.title='Dernier TdC connu · relevé du '+observed(p?.tdc_at)+'.';
-   productionBadge.style.display=p?.relay?'none':'inline-block';
-   productionBadge.textContent=estimate.cycles===null?'Production : estimation indisponible':estimate.cycles===0n?'Production théorique suffisante':'Estimation : '+estimate.cycles.toLocaleString('fr-FR')+' cycle'+(estimate.cycles===1n?'':'s')+' · ≈ '+convoyProductionMinutes(estimate.minutes)+' (théorique)';
-   if(p?.capacity_per_cycle?.assumed_rates||projection?.assumed_rates)productionBadge.textContent+=' · étable inconnue';
-   if(estimate.finish_at!==null&&estimate.finish_at!==undefined)productionBadge.textContent+=' · fin vers '+observed(new Date(estimate.finish_at).toISOString());
+  // What is missing, when known: the stocks of the chefs are the most recent. Nothing missing: the demand is locked
+  // until it is closed, a chef may still send after a confirmation.
+  let current=d,missing=null,shown=KINDS,sendButton=null,sendNotice=null,maxButton=null;const inputs={},wraps={};
+  const locked=()=>!!missing&&missing.apples===0n&&missing.wood===0n,mayForce=()=>locked()&&!!stock?.allowed()&&!current.auto_production;
+  const column=(u,col,name)=>u[col+'_'+name]===undefined?null:big(u[col+'_'+name]);
+  const num=(value,kind)=>{const b=el('b',fmt(value));b.className='uptep-num-'+kind;return b;};
+  // The theoretical estimate from the remainder, when nothing better is known (members without a missing amount).
+  function theoretical(u,estimate){
+   const p=u.production,projection=p?.projection;
+   let text=estimate.cycles===null?'Production : estimation indisponible':estimate.cycles===0n?'Production théorique suffisante':'Estimation : '+estimate.cycles.toLocaleString('fr-FR')+' cycle'+(estimate.cycles===1n?'':'s')+' · ≈ '+convoyProductionMinutes(estimate.minutes)+' (théorique)';
+   if(p?.capacity_per_cycle?.assumed_rates||projection?.assumed_rates)text+=' · étable inconnue';
+   if(estimate.finish_at!==null&&estimate.finish_at!==undefined)text+=' · fin vers '+observed(new Date(estimate.finish_at).toISOString());
    const baseline=projection?(projection.anchor_kind==='adjustment'?'Depuis l’ajustement du ':'Depuis la validation du ')+observed(projection.anchor_at)+'. Calcul au '+observed(projection.calculated_at)+', dernier export TdC : '+observed(projection.last_export_at)+'. ':'';
-   productionBadge.title=(estimate.reason?estimate.reason+'. ':'')+baseline+'1 cycle = 30 min. '+(projection?'Production théorique écoulée : '+fmt(estimate.harvested??0n)+' ressources. Les convois sont déjà comptés dans le restant déclaré. ':'')+'Aucune modification du restant réel ni clôture automatique. Chaque demande est estimée séparément avec toute la capacité de récolte et une répartition ajustable entre ressources. Hors champignonnière, consommation, dépenses et entrepôts. Le TdC est supposé constant entre deux exports. '+'Base : TdC entièrement exploité (1 ressource par cm² par cycle de 30 min). Colonies internes UPTEP uniquement : le colonisé cède 20 % + 1 % par niveau d’étable du colonisateur, qui reçoit la même quantité. '+(estimate.capacity!==undefined?'Récolte nette estimée : '+fmt(estimate.capacity)+' par cycle. ':'')+(p?.capacity_per_cycle?.assumed_rates||projection?.assumed_rates?'Étable inconnue sur certaines périodes : hypothèse de 20 %, estimation approximative.':'');
+   const title=(estimate.reason?estimate.reason+'. ':'')+baseline+'1 cycle = 30 min. '+(projection?'Production théorique écoulée : '+fmt(estimate.harvested??0n)+' ressources. Les convois sont déjà comptés dans le restant déclaré. ':'')+'Aucune modification du restant réel ni clôture automatique. Chaque demande est estimée séparément avec toute la capacité de récolte et une répartition ajustable entre ressources. Hors champignonnière, consommation, dépenses et entrepôts. Le TdC est supposé constant entre deux exports. '+'Base : TdC entièrement exploité (1 ressource par cm² par cycle de 30 min). Colonies internes UPTEP uniquement : le colonisé cède 20 % + 1 % par niveau d’étable du colonisateur, qui reçoit la même quantité. '+(estimate.capacity!==undefined?'Récolte nette estimée : '+fmt(estimate.capacity)+' par cycle. ':'')+(p?.capacity_per_cycle?.assumed_rates||projection?.assumed_rates?'Étable inconnue sur certaines périodes : hypothèse de 20 %, estimation approximative.':'');
+   return {text,title};
   }
-  updateProduction(d);estimateRows.set(String(d.id),{form,update:updateProduction});metadata.append(tdcBadge,productionBadge);stock?.add(metadata,d);
-
-  const controls=el('div');controls.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;';form.append(controls);
-  const inputs={};for(const [key,label] of [['apples','Pommes'],['wood','Matériaux']]){const wrap=el('label',label+' '),input=el('input');input.name=key;input.type='text';input.inputMode='decimal';input.value='0';input.required=true;input.style.cssText='box-sizing:border-box;width:110px;max-width:100%;margin:0;';wrap.style.cssText='display:inline-flex;align-items:center;gap:4px;';wrap.prepend(icon(key));wrap.append(input);controls.append(wrap);inputs[key]=input;}
-  maxButton=el('button','Max');maxButton.type='button';maxButton.title='Remplit au maximum avec tes ouvrières libres (sans découvrir ton TdC), ton stock et le restant de la demande.';controls.append(maxButton);
-  const button=el('button','Envoyer');button.type='submit';button.dataset.uptepPrimary='1';sendButton=button;sendNotice=el('small');updateSending(d);controls.append(button,sendNotice);management?.decorate(controls,d,{validation:false});if(d.self)controls.append(el('small',' Ta propre demande.'));if(!d.target)controls.append(el('small',' Joueur absent du dernier relevé S5.'));
-  const workforce=el('p'),workerText=el('span');workforce.append(icon('workers'),workerText);workforce.className='uptep-convoy-workers';workforce.style.cssText='margin:6px 0 0;font-size:12px;line-height:1.4;';workforce.setAttribute('aria-live','polite');form.append(workforce);
+  function paint(){
+   const u=current,view=stock?.view(u)??null,cover=view?.cover??null,name=u.target||u.pseudo_demandeur,isLocked=locked(),relay=!!u.production?.relay,estimate=convoyProductionEstimate(u);
+   chip.textContent=isLocked?'🔒 Couverte':relay?'Relais':'À compléter';chip.dataset.kind=isLocked?'covered':relay?'relay':'todo';
+   const folded=isLocked&&!openCovered.has(id);form.dataset.collapsed=folded?'1':'';form.classList.toggle('uptep-card-covered',isLocked);
+   lockLine.hidden=!isLocked;lockLine.textContent=isLocked?'Le stock simulé et les convois en route la couvrent. En attente qu’un HC ou '+name+' la termine (Consulter / Gérer).':'';
+   wait.hidden=!isLocked;fold.hidden=!isLocked;fold.textContent=folded?'Afficher ▾':'Replier ▴';fold.setAttribute('aria-expanded',String(!folded));
+   tdcBadge.textContent=estimate.tdc===null?'TdC : inconnu':'TdC : '+fmt(estimate.tdc)+' cm²';tdcBadge.title='Dernier TdC connu · relevé du '+observed(u.production?.tdc_at)+'.';
+   // Asked resources only; a remainder raised by a HC brings one back.
+   shown=KINDS.filter(([,,,col])=>(column(u,col,'original')??0n)>0n||big(u[col+'_restant'])>0n);if(!shown.length)shown=KINDS;
+   for(const [k] of KINDS)if(wraps[k]){const on=shown.some(s=>s[0]===k);wraps[k].hidden=!on;if(!on)inputs[k].value='0';}
+   const facts=shown.map(([k,label,unit,col])=>{
+    const left=big(u[col+'_restant']),original=column(u,col,'original'),asked=original??left,sent=column(u,col,'envoye'),gap=missing?missing[k]:left,f={k,label,unit,left,asked,original,sent,gap};
+    if(cover){const c=cover[k];f.have=c.have;f.route=view.route[k]<c.have?view.route[k]:c.have;f.held=c.have-f.route;f.others=cover.others[k];}
+    else if(missing)f.covered=asked>gap?asked-gap:0n;
+    return f;
+   });
+   bars.replaceChildren(...facts.map(f=>{
+    let segs,figures,title;
+    if(relay){const row=el('div'),label=el('div',f.label),main=el('div',f.sent!==null?'Envoyé ':'Reste '),gapEl=el('div');row.className='uptep-res';row.dataset.kind=f.k;label.className='uptep-res-name';label.prepend(icon(f.k));main.className='uptep-res-main uptep-res-figures';main.append(num(f.sent??f.left,'stock'));gapEl.className='uptep-res-gap';row.append(label,main,gapEl);return row;}
+    if(cover){segs=[['stock',f.held],['route',f.route]];figures=[num(f.held,'stock'),...(f.route>0n?[' + ',num(f.route,'route')]:[]),' / '+fmt(f.asked)];title='Stock simulé de '+name+' + convois en route pour cette demande / demandé.';}
+    else if(missing){segs=[['stock',f.covered]];figures=['Couvert ≈ ',num(f.covered,'stock'),' / '+fmt(f.asked)];title='Couvert : stock simulé de '+name+' et convois en route, estimés par UPTEP. Demandé au départ à droite.';}
+    else if(f.sent!==null){segs=[['stock',f.sent]];figures=['Envoyé ',num(f.sent,'stock'),' / '+fmt(f.asked)];title='Convois déclarés / demandé.';}
+    else{segs=[];figures=['Reste '+fmt(f.left)];title='Restant déclaré.';}
+    const bar=el('div');bar.className='uptep-bar';let used=0,filled=0;
+    for(const [kind,value] of [...segs,['gap',f.gap]]){const w=Math.min(share(value,f.asked),100-used);if(w<=0)continue;const part=el('i');part.className='uptep-seg-'+kind;part.style.width=w+'%';bar.append(part);used+=w;if(kind!=='gap')filled+=w;}
+    if(used<99.5){const part=el('i');part.className='uptep-seg-cut';part.style.width=(100-used)+'%';part.title='Restant réduit par un HC';bar.append(part);}
+    const gapText=missing?(f.gap>0n?'Manque '+fmt(f.gap):'Couvert ✓'):'Reste '+fmt(f.left);
+    const row=el('div'),label=el('div',f.label),main=el('div'),figs=el('div'),gapEl=el('div',gapText);row.className='uptep-res';row.dataset.kind=f.k;label.className='uptep-res-name';label.prepend(icon(f.k));main.className='uptep-res-main';figs.className='uptep-res-figures';figs.title=title;
+    figs.append(...figures.map(x=>typeof x==='string'?doc.createTextNode(x):x));if(segs.length&&f.asked>0n)figs.append(' ',el('small',percent(Math.min(100,filled))));
+    bar.setAttribute('role','img');bar.setAttribute('aria-label',figs.textContent+' · '+gapText);gapEl.className='uptep-res-gap'+(missing?f.gap>0n?' is-missing':' is-ok':'');
+    main.append(figs,bar);row.append(label,main,gapEl);return row;
+   }));
+   const total=missing?missing.apples+missing.wood:null,prod=total&&typeof convoyStockProduction==='function'?convoyStockProduction(u,total,now()):null;
+   const prodText=prod?'Auto-prod ≈ '+convoyProductionMinutes(prod.minutes)+' ('+prod.cycles.toLocaleString('fr-FR')+' cycle'+(prod.cycles===1n?'':'s')+', vers le '+shortDate(prod.finish)+')':'';
+   if(total!==null){note.hidden=!prod;note.textContent=prodText;note.title='Temps pour que '+name+' produise lui-même le manquant avec sa récolte actuelle, colonies comprises. Estimation.';}
+   else{const t=theoretical(u,estimate);note.hidden=relay;note.textContent=t.text;note.title=t.title;}
+   // Details: the calculation, resource by resource.
+   const table=el('table'),thead=el('thead'),tbody=el('tbody'),top=el('tr');table.className='uptep-calc';top.append(el('th',''));for(const f of facts){const th=el('th',f.label);th.scope='col';th.prepend(icon(f.k));top.append(th);}thead.append(top);table.append(thead,tbody);
+   const line=(label,values,kind)=>{const tr=el('tr'),th=el('th',label);th.scope='row';if(kind)tr.className=kind;tr.append(th,...values.map(v=>el('td',v)));tbody.append(tr);};
+   const adjusted=facts.some(f=>f.original!==null&&f.sent!==null&&(f.original>f.sent?f.original-f.sent:0n)!==f.left);
+   if(facts.every(f=>f.original!==null))line('Demandé',facts.map(f=>fmt(f.asked)));
+   if(facts.every(f=>f.sent!==null))line('Déjà envoyé (convois déclarés)',facts.map(f=>fmt(f.sent)));
+   line(adjusted?'Restant à envoyer, ajusté par un HC':'Restant à envoyer',facts.map(f=>fmt(f.left)));
+   if(cover){line('Stock simulé de '+name,facts.map(f=>fmt(f.held)));line('En route pour cette demande',facts.map(f=>fmt(f.route)));if(facts.some(f=>f.others>0n))line('Non comptés : ressources d’autres demandes',facts.map(f=>f.others>0n?'−'+fmt(f.others):'0'),'is-sub');line('Couvert : stock + en route',facts.map(f=>fmt(f.have)),'is-sum');}
+   else if(missing)line('Couvert ≈ stock + en route',facts.map(f=>fmt(f.covered)),'is-sum');
+   if(missing)line('Manquant',facts.map(f=>fmt(f.gap)),'is-missing');
+   const extra=[];if(prodText){const p=el('p',prodText.replace('Auto-prod','Auto-production'));p.className='uptep-card-prod';extra.push(p);}
+   if(view){const p=view.player,r=p.reading,age=r&&typeof convoyStockAge==='function'?convoyStockAge(r.at,now()):'';extra.push(el('p',!r?'ⓘ Aucun relevé UPTEP+ des ressources de '+name+' : stock inconnu.':p.estimate?'ⓘ Stock simulé en temps réel depuis le relevé UPTEP+ du '+shortDate(r.at)+' ('+age+'). Les dépenses faites depuis ne sont pas connues.':'ⓘ Relevé trop ancien ('+age+') : pas de stock simulé.'));}
+   else if(stock&&stock.state()!=='denied')extra.push(el('p',stock.state()==='failed'?'ⓘ Stock indisponible.':'ⓘ Stock : chargement…'));
+   else extra.push(el('p',missing?'ⓘ Manquant estimé par UPTEP : demandé, moins le stock simulé de '+name+' et les convois en route, sans dépasser le restant.':'ⓘ Pas d’estimation du stock de '+name+' : le restant déclaré sert de limite.'));
+   if(view){const open=el('button','Stock et convois en route');open.type='button';open.className='uptep-link uptep-convoy-stock';open.addEventListener('click',()=>stock.show(current));extra.push(open);}
+   details.replaceChildren(table,...extra);
+   if(more){more.textContent=details.hidden?'Détails ▾':'Détails ▴';more.setAttribute('aria-expanded',String(!details.hidden));}
+   if(sendButton){
+    const unavailable=!!(u.self||!u.target||u.auto_production);
+    for(const [node,off] of [[sendButton,unavailable||(isLocked&&!mayForce())],[maxButton,unavailable||isLocked],...Object.values(inputs).map(input=>[input,isLocked&&!mayForce()])]){if(!node)continue;node.disabled=off||busy;if(off)node.dataset.unavailable='1';else delete node.dataset.unavailable;}
+    sendButton.textContent=mayForce()?'Envoyer quand même':'Envoyer';
+    sendButton.title=u.auto_production?'Envoi désactivé : auto production.':isLocked&&!mayForce()?'Demande verrouillée.':'';sendNotice.textContent=u.auto_production?'Envoi désactivé : auto production.':'';
+   }
+   updateAfter();
+  }
+  // What would still be missing after the amounts typed.
+  function updateAfter(){
+   if(!missing||locked()){after.hidden=true;return;}let typed=0n;const left=[];
+   for(const [k,,unit] of shown){let n=0n;try{n=BigInt(convoyInputNumber(inputs[k]?.value||'0'));}catch{after.hidden=true;return;}typed+=n;if(missing[k]>n)left.push(fmt(missing[k]-n)+' '+unit);}
+   after.hidden=typed===0n;after.classList.toggle('is-ok',!left.length);after.textContent=left.length?'Après cet envoi : il manquera encore ≈ '+left.join(' · ')+'.':'Après cet envoi : demande couverte ✓';
+  }
+  function updateSending(updated){current=updated;const fresh=stock?.missing(updated.id),known=fresh===undefined?updated.manquant:fresh;missing=known?{apples:big(known.apples),wood:big(known.wood)}:null;paint();applyFilter();}
+  const updateProduction=updateSending;
+  for(const [key,label] of [['apples','Pommes'],['wood','Matériaux']]){const wrap=el('label',label+' '),input=el('input');input.name=key;input.type='text';input.inputMode='decimal';input.value='0';input.required=true;wrap.prepend(icon(key));wrap.append(input);controls.append(wrap);inputs[key]=input;wraps[key]=wrap;}
+  maxButton=el('button','Max');maxButton.type='button';maxButton.title='Remplit au maximum avec tes ouvrières libres (sans découvrir ton TdC), ton stock et ce qui manque à la demande.';controls.append(maxButton);
+  const button=el('button','Envoyer');button.type='submit';button.dataset.uptepPrimary='1';sendButton=button;sendNotice=el('small');controls.append(button,sendNotice);
+  const before=controls.children.length;management?.decorate(controls,d,{validation:false});for(const b of [...controls.children].slice(before)){delete b.dataset.uptepPrimary;b.classList.add('uptep-link');}
+  if(d.self)controls.append(el('small','Ta propre demande.'));if(!d.target)controls.append(el('small','Joueur absent du dernier relevé S5.'));
+  const more=el('button');more.type='button';more.className='uptep-link uptep-card-more';more.setAttribute('aria-controls',details.id);controls.append(more);
+  more.addEventListener('click',()=>{details.hidden=!details.hidden;if(details.hidden)openDetails.delete(id);else openDetails.add(id);paint();});
+  updateProduction(d);estimateRows.set(id,{form,update:updateProduction,limit:()=>updateSending(current),covered:()=>locked()});stock?.add(d);
   function updateWorkforce(){
    try{
     const level=convoyGameValue(transportDoc,'bonus'),needed=convoyRequiredWorkers(convoyInputNumber(inputs.apples.value||'0'),convoyInputNumber(inputs.wood.value||'0'),level);
-    workerText.textContent='Ouvrières mobilisées : '+fmt(needed)+' · Étable à pucerons niveau '+String(level)+'.';
+    workerText.textContent='Ouvrières mobilisées : '+fmt(needed)+' · Étable à pucerons niveau '+String(level)+'.';workforce.hidden=needed===0n;
     try{const available=convoyGameValue(transportDoc,'max_ouvriere');if(needed>available)workerText.textContent+=' Ouvrières insuffisantes ('+fmt(available)+' présentes).';}catch{}
-   }catch(e){workerText.textContent='Ouvrières mobilisées : calcul indisponible. Vérifie les quantités ou recharge la page du jeu.';}
+   }catch(e){workforce.hidden=false;workerText.textContent='Ouvrières mobilisées : calcul indisponible. Vérifie les quantités ou recharge la page du jeu.';}
   }
-  const maxInfo=el('p');maxInfo.className='uptep-convoy-max';maxInfo.style.cssText='margin:4px 0 0;font-size:12px;line-height:1.4;';maxInfo.setAttribute('aria-live','polite');maxInfo.hidden=true;form.append(maxInfo);
   const showMax=text=>{maxInfo.textContent=text;maxInfo.hidden=!text;};
-  for(const input of Object.values(inputs)){input.addEventListener('input',()=>{updateWorkforce();showMax('');});input.addEventListener('change',updateWorkforce);}updateWorkforce();
+  // More than what is missing: brought down to it.
+  function limitInputs(){
+   if(!missing||locked())return;const over=[];
+   for(const [key,label] of [['apples','pommes'],['wood','matériaux']])try{if(BigInt(convoyInputNumber(inputs[key].value||'0'))>missing[key]){inputs[key].value=String(missing[key]);over.push(fmt(missing[key])+' '+label);}}catch{}
+   if(over.length)showMax('Quantité ajustée au manquant : '+over.join(' · ')+'.');updateAfter();
+  }
+  for(const input of Object.values(inputs)){input.addEventListener('input',()=>{updateWorkforce();showMax('');updateAfter();});input.addEventListener('change',()=>{limitInputs();updateWorkforce();});}updateWorkforce();
   maxButton.addEventListener('click',async()=>{
    if(busy)return;maxButton.disabled=true;showMax('Lecture de tes ressources et ouvrières dans le jeu…');
    try{
     // Fresh stocks and workers from the game; the page loaded earlier may be minutes old.
     try{transportDoc=gameDocument(await game());}catch{}
     const value=name=>convoyGameValue(transportDoc,name),stock={apples:value('max_nourriture'),wood:value('max_materiaux')};
-    const r=convoyMaxOrder({...stock,workers:value('max_ouvriere'),terrain:value('terrain'),level:value('bonus'),needApples:d.nbpomme_restant,needWood:d.nbmateriaux_restant});
-    inputs.apples.value=String(r.apples);inputs.wood.value=String(r.wood);updateWorkforce();
+    const need=(left,key)=>missing&&missing[key]<BigInt(left)?missing[key]:BigInt(left),r=convoyMaxOrder({...stock,workers:value('max_ouvriere'),terrain:value('terrain'),level:value('bonus'),needApples:need(current.nbpomme_restant,'apples'),needWood:need(current.nbmateriaux_restant,'wood')});
+    inputs.apples.value=String(r.apples);inputs.wood.value=String(r.wood);updateWorkforce();updateAfter();
     showMax({done:'Rien à envoyer : la demande est déjà couverte.',
-     demand:'Max : tout le restant de la demande, dans la limite de tes '+fmt(r.free)+' ouvrières libres.',
+     demand:'Max : tout ce qui manque à la demande, dans la limite de tes '+fmt(r.free)+' ouvrières libres.',
      stock:'Max : limité par ton stock ('+fmt(stock.apples)+' pommes · '+fmt(stock.wood)+' matériaux).',
      workers:r.free>0n?'Max : limité par tes '+fmt(r.free)+' ouvrières libres sans découvrir ton TdC → '+fmt(r.capacity)+' ressources au plus.':'Aucune ouvrière libre : toutes tes ouvrières exploitent ton TdC.'}[r.limit]);
    }catch(e){showMax(e.message);}
    finally{maxButton.disabled=busy||maxButton.dataset.unavailable==='1';}
   });
-  form.addEventListener('submit',event=>{event.preventDefault();try{const order={demand_id:String(d.id),target:d.target,apples:convoyInputNumber(inputs.apples.value),wood:convoyInputNumber(inputs.wood.value)};if(BigInt(order.apples)+BigInt(order.wood)===0n)throw Error('Renseigne une quantité à envoyer.');send(order);}catch(e){status.textContent=e.message;}});list.append(form);
- }if(!result.demands.length)list.append(el('p','Aucune demande validée en cours.'));stock?.accept(result.stock);}
+  form.addEventListener('submit',event=>{event.preventDefault();try{limitInputs();const order={demand_id:String(d.id),target:d.target,apples:convoyInputNumber(inputs.apples.value),wood:convoyInputNumber(inputs.wood.value)};if(BigInt(order.apples)+BigInt(order.wood)===0n)throw Error('Renseigne une quantité à envoyer.');send(order,{force:mayForce(),adjusted:o=>{inputs.apples.value=o.apples;inputs.wood.value=o.wood;updateWorkforce();updateAfter();showMax('Quantité ajustée au manquant actuel : '+fmt(o.apples)+' pommes · '+fmt(o.wood)+' matériaux.');}});}catch(e){status.textContent=e.message;}});list.append(form);
+ }if(!result.demands.length)list.append(el('p','Aucune demande validée en cours.'));applyFilter();stock?.accept(result.stock);}
  // Refresh hourly without replacing forms, amounts being typed or the open editor.
  async function refreshProjections(){
   if(stopped||busy||projectionRefreshing||Date.now()-projectionRefreshAt<3600000)return;projectionRefreshing=true;const generation=projectionGeneration;
-  try{const result=await api({action:'convoy-demands'});if(stopped||generation!==projectionGeneration)return;const available=new Set();for(const d of result.demands){available.add(String(d.id));estimateRows.get(String(d.id))?.update(d);}for(const [id,view] of estimateRows)if(!available.has(id)){view.form.remove();estimateRows.delete(id);}projectionRefreshAt=Date.now();}
+  try{const result=await api({action:'convoy-demands'});if(stopped||generation!==projectionGeneration)return;const available=new Set();for(const d of result.demands){available.add(String(d.id));estimateRows.get(String(d.id))?.update(d);}for(const [id,view] of estimateRows)if(!available.has(id)){view.form.remove();estimateRows.delete(id);}applyFilter();projectionRefreshAt=Date.now();if(result.stock)stock?.accept(result.stock);}
   catch{if(!stopped)for(const view of estimateRows.values()){const badge=view.form.querySelector('.uptep-convoy-production');if(badge&&!badge.textContent.includes('à actualiser'))badge.textContent+=' · à actualiser';}}
   finally{projectionRefreshing=false;}
  }
