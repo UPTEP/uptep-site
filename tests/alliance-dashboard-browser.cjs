@@ -14,7 +14,7 @@ const dashboard={stale_days:7,columns:{buildings:[{key:'dome',label:'Dôme',shor
  member('Libre',[],{construction:work('Dôme',8,C,-3),recherche:null}),
 ]};
 const demand=(id,objet,kind,travaux)=>({id,target:'J'+id,pseudo_demandeur:'J'+id,iddemandeur:id,nbpomme_restant:'1000',nbmateriaux_restant:'2000',objet,niveau:12,type_construction:kind,date_demande:day(-1),lancement_precedent:null,derniere_validation:null,travaux});
-const pending=[demand('1','Dôme',C,[work('Solarium',17,C,3,'both'),work('Salle d’analyse',13,C,4)]),demand('2','Couveuse',C,[]),demand('3','VA',R,[work('Armes',11,R,-2)]),demand('4','Solarium',C,[work('Loge impériale',8,C,1)])];
+const pending=[demand('1','Dôme',C,[work('Solarium',17,C,3,'both'),work('Salle d’analyse',13,C,4)]),demand('2','Couveuse',C,[]),demand('3','VA',R,[work('Armes',11,R,-2)]),demand('4','Solarium',C,[work('Loge impériale',8,C,1),work('Couveuse',19,C,5)])];
 (async()=>{const browser=await puppeteer.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});try{
  const page=await browser.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.setViewport({width:800,height:900});
  const html=read('tests/fixtures/commerce.html').replace(/<script type="text\/javascript">/g,'<script type="application/json">');
@@ -52,7 +52,7 @@ const pending=[demand('1','Dôme',C,[work('Solarium',17,C,3,'both'),work('Salle 
  assert.match(text[0],/🎮📦 Construction en cours : Solarium niv\. 17 · fin le/);assert.match(text[0],/🎮 Construction en cours : Salle d’analyse niv\. 13 · fin le/);
  assert.match(text[1],/❔ Aucune construction précédente connue/);assert.match(text[2],/🎮 Recherche précédente : Armes niv\. 11 · terminée le/);
  await page.select('.uptep-pending-sort','previous');
- assert.deepEqual(await page.$$eval('#uptep-convoys-panel-pending h3',es=>es.map(e=>e.textContent.match(/#(\d)/)[1])),['3','4','1','2'],'finished, then first to end, unknown last');
+ assert.deepEqual(await page.$$eval('#uptep-convoys-panel-pending h3',es=>es.map(e=>e.textContent.match(/#(\d)/)[1])),['3','1','4','2'],'finished, then last to end, unknown last');
  if(shots)await (await page.$('#uptep-convoys-panel-pending')).screenshot({path:shots+'/pending.png'});
  assert.deepEqual(errors,[]);console.log('OK: dashboard filter and order with two works, pending demands with the works read in the game');
 }finally{await browser.close();}})().catch(e=>{console.error(e);process.exit(1);});
