@@ -48,10 +48,11 @@ function botWatchDiplomacy(array $before,array $after): array {
  $old=botWatchRelations($before);$new=botWatchRelations($after);$events=[];
  // Tags are array keys, which PHP turns into integers when numeric: always read the row value.
  $present=[];foreach($after as $a)$present[strtolower((string)$a['tag'])]=true;
- $names=[];foreach([$before,$after] as $set)foreach($set as $a)$names[strtolower((string)$a['tag'])]=botWatchText($a['name']??'');
- $side=function(array $rel,int $i)use($names):array{$k=$rel['pair'][$i];return ['tag'=>$rel['tags'][$k]??$k,'name'=>$names[$k]??''];};
+ $names=[];$real=[];foreach([$before,$after] as $set)foreach($set as $a){$k=strtolower((string)$a['tag']);$names[$k]=botWatchText($a['name']??'');$real[$k]=(string)$a['tag'];}
+ // The alliance's own spelling of its tag wins over how another alliance typed it ("uptep").
+ $side=function(array $rel,int $i)use($names,$real):array{$k=$rel['pair'][$i];return ['tag'=>$real[$k]??$rel['tags'][$k]??$k,'name'=>$names[$k]??''];};
  foreach($new as $key=>$rel){
-  $base=['type'=>$rel['type'],'a'=>$side($rel,0),'b'=>$side($rel,1),'name'=>$rel['name'],'description'=>$rel['description'],'declared_by'=>$rel['type']==='war'&&count(array_unique($rel['by']))===1?($rel['tags'][$rel['by'][0]]??null):null];
+  $base=['type'=>$rel['type'],'a'=>$side($rel,0),'b'=>$side($rel,1),'name'=>$rel['name'],'description'=>$rel['description'],'declared_by'=>$rel['type']==='war'&&count(array_unique($rel['by']))===1?($real[$rel['by'][0]]??$rel['tags'][$rel['by'][0]]??null):null];
   if(!isset($old[$key])){$events[]=$base+['action'=>'started'];continue;}
   $was=$old[$key];
   if($was['name']!==$rel['name']||$was['description']!==$rel['description'])$events[]=$base+['action'=>'modified','before_name'=>$was['name'],'before_description'=>$was['description']];
@@ -74,11 +75,24 @@ function botWatchBans(PDO $game,int $before,int $after): array {
  return array_map(fn($r)=>['action'=>$r['is_banned']?'banned':'unbanned','player_id'=>$r['player_id'],'pseudo'=>$r['pseudo'],'alliance_tag'=>$r['alliance_tag']],$q->fetchAll(PDO::FETCH_ASSOC));
 }
 
+/** Discord ids of the current UPTEP members, once each, for the war alert DMs. */
+function botWatchMembers(PDO $p,PDO $game): array {
+ $ids=$game->query("SELECT player_id::text FROM players WHERE server='s5' AND upper(alliance_tag)='UPTEP' AND is_present=true")->fetchAll(PDO::FETCH_COLUMN);
+ if(!$ids)return [];
+ $q=$p->prepare("SELECT DISTINCT ON (iddiscord) iddiscord::text AS discord_id,pseudo FROM chaine_members WHERE server='s5' AND iddiscord IS NOT NULL AND player_id IN (".implode(',',array_fill(0,count($ids),'?')).") ORDER BY iddiscord,player_id");
+ $q->execute($ids);return $q->fetchAll(PDO::FETCH_ASSOC);
+}
+
+/** A new war with UPTEP on either side: the whole alliance is alerted. */
+function botWatchUptepWar(array $e): bool {
+ return $e['type']==='war'&&$e['action']==='started'&&(strcasecmp($e['a']['tag'],'UPTEP')===0||strcasecmp($e['b']['tag'],'UPTEP')===0);
+}
+
 /**
  * Without a cursor, returns the latest complete version as the starting point and no change,
  * so a new channel does not receive the whole history.
  */
-function botWatch(PDO $game,array $query): array {
+function botWatch(PDO $game,array $query,?PDO $p=null): array {
  if(array_diff(array_keys($query),['apres']))throw new DomainException('Paramètre inconnu.',422);
  $after=$query['apres']??null;
  if($after!==null&&(!is_string($after)||!preg_match('/\A[0-9]{12}\z/',$after)))throw new DomainException('Curseur invalide.',422);
@@ -96,7 +110,9 @@ function botWatch(PDO $game,array $query): array {
   if($v['alliances']!==null&&($prev=botWatchPrevious($game,'alliances',$v['export_version']))!==null)$diplo=botWatchDiplomacy(botWatchAlliances($game,$prev),botWatchAlliances($game,(int)$v['alliances']));
   if($v['players']!==null&&($prev=botWatchPrevious($game,'players',$v['export_version']))!==null)$bans=botWatchBans($game,$prev,(int)$v['players']);
   $at=(new DateTimeImmutable($v['exported_at'],new DateTimeZone('UTC')))->format('Y-m-d\TH:i:s\Z');
-  $releves[]=['version'=>$v['export_version'],'exporte_a'=>$at,'diplomatie'=>$diplo,'bans'=>$bans];$cursor=$v['export_version'];
+  // A war on UPTEP is flagged and carries the members to message; the list is sent only then.
+  $alert=false;foreach($diplo as &$e){$e['uptep']=botWatchUptepWar($e);$alert=$alert||$e['uptep'];}unset($e);
+  $releves[]=['version'=>$v['export_version'],'exporte_a'=>$at,'diplomatie'=>$diplo,'bans'=>$bans,'membres'=>$alert&&$p?botWatchMembers($p,$game):[]];$cursor=$v['export_version'];
  }
  return ['ok'=>true,'apres'=>$after,'suite'=>$cursor,'releves'=>$releves];
 }

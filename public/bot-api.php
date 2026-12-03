@@ -106,7 +106,7 @@ try {
         if($method!=='GET'){header('Allow: GET');botReply(405,['ok'=>false,'error'=>'method_not_allowed']);}
         if(!in_array('veille:read',$config['scopes']??[],true))botReply(403,['ok'=>false,'error'=>'forbidden']);
         define('UPTEP_SCRIPT_API',true);require '/home/uptep/private/app/bootstrap.php';require '/home/uptep/private/app/bot-watch.php';
-        botReply(200,botWatch(db(true),$_GET));
+        botReply(200,botWatch(db(true),$_GET,db()));
     }
     if($path==='/api/bot/v1/livraisons'){
         if($method!=='GET'){header('Allow: GET');botReply(405,['ok'=>false,'error'=>'method_not_allowed']);}
