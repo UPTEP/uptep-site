@@ -342,7 +342,7 @@ function statsTdpSvg(array $tdpData):string{
 
 workspaceStart($u,'Statistiques');
 ?>
-<link rel="stylesheet" href="/assets/convoy-daily.css?v=9">
+<link rel="stylesheet" href="/assets/convoy-daily.css?v=12">
 <link rel="stylesheet" href="/assets/ressources.css?v=11">
 <section class="resources-page">
 <h1>Statistiques</h1>
@@ -443,9 +443,9 @@ $gainMetrics=[
     ['trophee','Trophées','pts']
 ];
 ?>
-<table class="users-table daily-table">
+<table class="users-table daily-table daily-table-alliance">
 <caption class="daily-caption">Progression quotidienne UPTEP · <?= $daysCount ?> jour<?= $daysCount>1?'s':'' ?></caption>
-<thead><tr><th scope="col">Indicateur</th><?php foreach($gains['days'] as $d): ?><th scope="col"><?= e($d['label']) ?><br><small><?= e($d['display']) ?></small></th><?php endforeach; ?><th scope="col">Total <?= $daysCount ?> j</th><th scope="col">Moyenne / jour</th></tr></thead>
+<thead><tr><th scope="col" class="daily-metric-name">Indicateur</th><?php foreach($gains['days'] as $d): ?><th scope="col" class="daily-day"><?= e($d['label']) ?><br><small><?= e($d['display']) ?></small></th><?php endforeach; ?><th scope="col" class="daily-total daily-sum">Total <?= $daysCount ?> j</th><th scope="col" class="daily-total daily-avg">Moyenne / jour</th></tr></thead>
 <tbody class="daily-group">
 <?php foreach($gainMetrics as $idx=>[$k,$label,$unit]):
     $sum=0.0;$any=false;
@@ -465,8 +465,8 @@ $gainMetrics=[
 ?>
 <td class="daily-num"><?= statsSignedCompact($val,$extra) ?></td>
 <?php endforeach; ?>
-<td class="daily-num daily-total"><?= statsSignedCompact($any?$sum:null) ?></td>
-<td class="daily-num daily-total"><?= statsSignedCompact($any?$sum/max(1,$daysCount):null) ?></td>
+<td class="daily-num daily-total daily-sum"><?= statsSignedCompact($any?$sum:null) ?></td>
+<td class="daily-num daily-total daily-avg"><?= statsSignedCompact($any?$sum/max(1,$daysCount):null) ?></td>
 </tr>
 <?php endforeach; ?>
 </tbody></table></div>
@@ -666,4 +666,5 @@ statsPeriodForm($tab,$pInfo,($sort!=='ecart'||$asc)?['tri'=>$sort,'ordre'=>$asc?
 </section>
 <script src="/assets/convoy-tables.js?v=1" defer></script>
 <script src="/assets/stats-tdp.js?v=1" defer></script>
+<script src="/assets/daily-scroll.js?v=1" defer></script>
 <?php workspaceEnd(); ?>

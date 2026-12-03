@@ -68,12 +68,12 @@ $group=static function(string $name,string $sub,array $days,array $r,bool $total
             echo '<td class="daily-num'.$cls.'"'.($title!==''?' title="'.e($title).'"':'').'>'.convoyStatCompact($value).'</td>';
         }
         [$sum,$avg]=$summary($days,$r,$k);
-        echo '<td class="daily-num daily-total">'.convoyStatCompact($sum).'</td><td class="daily-num daily-total">'.convoyStatCompact($avg).'</td></tr>';
+        echo '<td class="daily-num daily-total daily-sum">'.convoyStatCompact($sum).'</td><td class="daily-num daily-total daily-avg">'.convoyStatCompact($avg).'</td></tr>';
     }
 };
 ?>
 <table class="users-table daily-table"><caption class="daily-caption"><?= $data['resource']==='pommes'?'Pommes':'Matériaux'?> · <?=$isSend?'Livraisons envoyées':'Réceptions'?></caption>
-<thead><tr><th scope="col">Pseudo</th><th scope="col">Indicateur</th><?php foreach($data['days'] as $day):?><th scope="col"><?=e($day['label'])?><br><small><?=e($day['display'])?></small></th><?php endforeach;?><th scope="col">Total <?= $daysCount ?> j</th><th scope="col">Moyenne / jour</th></tr></thead>
+<thead><tr><th scope="col" class="daily-player">Pseudo</th><th scope="col" class="daily-metric-name">Indicateur</th><?php foreach($data['days'] as $day):?><th scope="col" class="daily-day"><?=e($day['label'])?><br><small><?=e($day['display'])?></small></th><?php endforeach;?><th scope="col" class="daily-total daily-sum">Total <?= $daysCount ?> j</th><th scope="col" class="daily-total daily-avg">Moyenne / jour</th></tr></thead>
 <?php $t=$data['totals']; ?>
 <tbody class="daily-group"><?php $group('Total',$t['members'].' joueur'.($t['members']!==1?'s':'').' affiché'.($t['members']!==1?'s':''),$t['days'],$t,true); ?></tbody>
 <?php foreach($data['rows'] as $r):?><tbody class="daily-group"><?php $group($r['pseudo'],'',$r['days'],$r,false); ?></tbody><?php endforeach;?>
