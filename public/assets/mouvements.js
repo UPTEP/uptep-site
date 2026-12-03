@@ -18,7 +18,7 @@
   const post = fields => { const body = new FormData(); body.set('csrf', page.dataset.csrf || ''); body.set('action', 'preferences'); for (const [k, v] of Object.entries(fields)) body.set(k, v); return fetch(location.pathname, { method: 'POST', body, credentials: 'same-origin', cache: 'no-store' }).catch(() => {}); };
   const save = () => {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => post({ prefs: JSON.stringify({ types: filters.filter(b => ['flood', 'convoy', 'hunt'].includes(b.dataset.filter) && b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.filter), me: pressed('me'), targets: pressed('targets'), depth: depth(), members: memberChecks.filter(c => c.checked).map(c => c.value) }) }), 600);
+    saveTimer = setTimeout(() => post({ prefs: JSON.stringify({ v: 2, types: filters.filter(b => ['flood', 'outside', 'convoy', 'hunt'].includes(b.dataset.filter) && b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.filter), me: pressed('me'), targets: pressed('targets'), depth: depth(), members: memberChecks.filter(c => c.checked).map(c => c.value) }) }), 600);
   };
   // Keep a tooltip inside the window: shift it left at the right edge, show it above when there is no room below.
   const fitTip = (item, tip) => {

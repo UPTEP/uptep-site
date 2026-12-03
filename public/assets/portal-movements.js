@@ -5,7 +5,7 @@ window.uptepMovements=(()=>{
  const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
  const fmt=n=>new Intl.NumberFormat('fr-FR').format(n);
  const paris=(ts,opts)=>new Intl.DateTimeFormat('fr-FR',{timeZone:'Europe/Paris',...opts}).format(new Date(ts*1000));
- const TYPES={flood:['Floods','Flood'],convoy:['Convois','Convoi'],hunt:['Chasses','Chasse']};
+ const TYPES={flood:['Floods','Flood'],outside:['Hors UPTEP','Flood hors UPTEP'],convoy:['Convois','Convoi'],hunt:['Chasses','Chasse']};
  const NO_TIME=99;// "Sans heure" group of the hidden arrival times
  const left=seconds=>{if(seconds<=0)return 'arrivé';const d=Math.floor(seconds/86400),h=Math.floor(seconds%86400/3600),m=Math.floor(seconds%3600/60);return d?`dans ${d} j ${h} h`:h?`dans ${h} h ${String(m).padStart(2,'0')}`:`dans ${m} min`;};
  let api=null,root=null,data=null,clock=null,version=0,showEarlier=false;
@@ -27,7 +27,7 @@ window.uptepMovements=(()=>{
   shown.clear();for(const t of p.types||[])if(TYPES[t])shown.add(t);onlyMe=p.me===true;withTargets=p.targets===true;depth=[3,4,5].includes(p.depth)?p.depth:4;
   selected.clear();for(const id of p.members||[]){selected.add(String(id));if(p.names?.[id])names.set(String(id),p.names[id]);}
  }
- function save(){clearTimeout(saveTimer);saveTimer=setTimeout(()=>{api({action:'movements-prefs',prefs:{types:Object.keys(TYPES).filter(t=>shown.has(t)),me:onlyMe,targets:withTargets,depth,members:[...selected]}}).catch(()=>{});},600);}
+ function save(){clearTimeout(saveTimer);saveTimer=setTimeout(()=>{api({action:'movements-prefs',prefs:{v:2,types:Object.keys(TYPES).filter(t=>shown.has(t)),me:onlyMe,targets:withTargets,depth,members:[...selected]}}).catch(()=>{});},600);}
  function reset(){clearTimeout(saveTimer);shown.clear();for(const t of Object.keys(TYPES))shown.add(t);onlyMe=false;withTargets=false;depth=4;selected.clear();render();api({action:'movements-prefs',reset:true}).catch(()=>{});}
  async function load(day){
   const turn=++version;root.setAttribute('aria-busy','true');
@@ -40,7 +40,7 @@ window.uptepMovements=(()=>{
   const offset=Date.now()/1000-data.now;// local clock vs server, for the countdowns
   const isToday=data.day===data.today;
   // Identical movements at the same minute share one chip "×n".
-  const hours=new Map(),counts={flood:0,convoy:0,hunt:0},dayStart=Date.parse(data.day+'T12:00:00Z')/1000;
+  const hours=new Map(),counts={flood:0,outside:0,convoy:0,hunt:0},dayStart=Date.parse(data.day+'T12:00:00Z')/1000;
   for(const e of data.events){
    // Hidden time (precision "hidden"): one "Sans heure" group at the end; a time rounded past midnight stays in the last hour.
    counts[e.type]++;const untimed=e.at===null,later=!untimed&&paris(e.at,{year:'numeric',month:'2-digit',day:'2-digit'})!==paris(dayStart,{year:'numeric',month:'2-digit',day:'2-digit'});
@@ -90,7 +90,7 @@ window.uptepMovements=(()=>{
      const remaining=el('span','pm-left',left(e.at-(Date.now()/1000-offset)));remaining.dataset.at=e.at;tip.append(remaining);
      if(approx)row('Heure','arrondie '+(data.round||'à l’heure supérieure'));
     }
-    if(e.count>1)row(e.type==='flood'?'Floods identiques':e.type==='hunt'?'Chasses identiques':'Convois identiques',String(e.count)+(e.type==='hunt'?' · '+fmt(e.amount*e.count)+' cm² au total':''));
+    if(e.count>1)row(e.type==='flood'||e.type==='outside'?'Floods identiques':e.type==='hunt'?'Chasses identiques':'Convois identiques',String(e.count)+(e.type==='hunt'?' · '+fmt(e.amount*e.count)+' cm² au total':''));
     for(const [k,v] of e.details)row(k,v);
     chip.append(tip);items.append(chip);
     for(const type of ['mouseenter','focus'])chip.addEventListener(type,()=>fitTip(chip,tip));

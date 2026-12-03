@@ -9,14 +9,24 @@ require_once __DIR__.'/movement-privacy.php';
 function movementsFormat(int|string $n): string { return number_format((float)$n,0,',',' '); }
 function movementsTime(string $value): int { return (new DateTimeImmutable($value))->getTimestamp(); }
 
-/** Arrivals in [from, to), sorted. Each one: type, at (timestamp, rounded up for "approx", null for "hidden"),
+/** Current UPTEP members, by game id and by lower-case pseudo: a flood on anyone else is "outside". */
+function movementsMembers(): array {
+    $ids=[];$names=[];
+    foreach(db(true)->query("SELECT player_id::text,pseudo FROM players WHERE server='s5' AND upper(alliance_tag)='UPTEP' AND is_present=true") as $r){$ids[$r['player_id']]=true;$names[mb_strtolower($r['pseudo'])]=true;}
+    return [$ids,$names];
+}
+
+/** Arrivals in [from, to), sorted. Each one: type (flood on a member, outside: flood on a non-member, convoy, hunt), at (timestamp, rounded up for "approx", null for "hidden"),
  * precision (movement-privacy.php), label, players (game ids), details. Hidden ones come last, by label. */
 function movementsData(DateTimeImmutable $from,DateTimeImmutable $to,?string $viewer=null): array {
     $events=[];$range=[$from->format('c'),$to->format('c')];$rights=movesViewer($viewer);$now=time();
     $q=db()->prepare("SELECT id,sender_id::text,sender_pseudo,target_id::text,target_pseudo,location,troops,arrival_at,created_at FROM floods WHERE arrival_at>=?::timestamptz AND arrival_at<?::timestamptz ORDER BY arrival_at,id");$q->execute($range);
-    foreach($q as $f){
+    $floods=$q->fetchAll(PDO::FETCH_ASSOC);[$memberIds,$memberNames]=$floods?movementsMembers():[[],[]];
+    foreach($floods as $f){
         [$precision,$at]=movesArrival($rights,movementsTime($f['arrival_at']),[$f['sender_id']],$now,[$f['target_id']]);
-        $events[]=['type'=>'flood','at'=>$at,'precision'=>$precision,'label'=>$f['sender_pseudo'].' → '.$f['target_pseudo'],
+        // Without a member list (no game data), every flood stays a flood.
+        $member=!$memberIds||($f['target_id']!==null?isset($memberIds[$f['target_id']]):isset($memberNames[mb_strtolower((string)$f['target_pseudo'])]));
+        $events[]=['type'=>$member?'flood':'outside','at'=>$at,'precision'=>$precision,'label'=>$f['sender_pseudo'].' → '.$f['target_pseudo'],
             'players'=>array_values(array_filter([$f['sender_id'],$f['target_id']])),
             'people'=>array_values(array_filter([[$f['sender_id'],$f['sender_pseudo']],$f['target_id']?[$f['target_id'],$f['target_pseudo']]:null])),
             'details'=>['Attaquant'=>$f['sender_pseudo'],'Cible'=>$f['target_pseudo'],'Lieu'=>$f['location'],'Troupes'=>movesTroopText($rights,$f['troops'],$f['sender_id']),'Déclaré le'=>movementsDate($f['created_at'])]];
@@ -104,11 +114,13 @@ function movementsTargets(?string $me): ?array {
 
 /** Saved Mouvements filters of an account, normalised: shown types, "Seulement moi", "Mes cibles", levels, members. */
 function movementsPrefsNormalize(mixed $raw): array {
-    $raw=is_array($raw)?$raw:[];$types=['flood','convoy','hunt'];
+    $raw=is_array($raw)?$raw:[];$types=['flood','outside','convoy','hunt'];
     $shown=is_array($raw['types']??null)?array_values(array_intersect($types,$raw['types'])):$types;
+    // Filters saved before "Hors UPTEP" existed (no v=2): floods on non-members stay shown if floods were.
+    if(($raw['v']??1)!==2&&in_array('flood',$shown,true)&&!in_array('outside',$shown,true))$shown=array_values(array_intersect($types,[...$shown,'outside']));
     $members=is_array($raw['members']??null)?array_values(array_unique(array_filter($raw['members'],static fn($v)=>is_string($v)&&preg_match('/\A[1-9][0-9]{0,17}\z/',$v)))):[];
     $depth=is_int($raw['depth']??null)&&$raw['depth']>=3&&$raw['depth']<=MOVEMENTS_TARGET_LEVELS?$raw['depth']:4;
-    return ['types'=>$shown,'me'=>($raw['me']??false)===true,'targets'=>($raw['targets']??false)===true,'depth'=>$depth,'members'=>array_slice($members,0,60)];
+    return ['v'=>2,'types'=>$shown,'me'=>($raw['me']??false)===true,'targets'=>($raw['targets']??false)===true,'depth'=>$depth,'members'=>array_slice($members,0,60)];
 }
 function movementsPrefs(int $user): ?array {
     $q=db()->prepare("SELECT value FROM user_preferences WHERE user_id=? AND page='mouvements'");$q->execute([$user]);$v=$q->fetchColumn();
