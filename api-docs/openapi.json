@@ -20,6 +20,9 @@
     },
     {
       "name": "Convois"
+    },
+    {
+      "name": "Veille"
     }
   ],
   "security": [
@@ -3774,6 +3777,37 @@
           },
           "422": {
             "description": "Liste invalide"
+          }
+        }
+      }
+    },
+    "/veille": {
+      "get": {
+        "tags": [
+          "Veille"
+        ],
+        "summary": "Changements de diplomatie et de bans entre exports Fourmizzz",
+        "description": "Scope veille:read. Sans `apres`, retourne seulement `suite`, la dernière version d’export complète (alliances et joueurs), pour démarrer sans republier l’historique. Avec `apres` (version AAAAMMJJHHMM), retourne au plus 6 relevés suivants dans l’ordre : version, exporte_a (UTC), diplomatie et bans. Une version à laquelle il manque un des deux exports attend, sauf si une version plus récente existe. diplomatie : type pact ou war, action started, ended ou modified, a et b (tag, name), name, description (texte brut), declared_by (guerre listée par une seule alliance), before_name et before_description pour modified, gone (alliances disparues de l’export) pour ended. Pactes et guerres sont regroupés par paire d’alliances, sans doublon. bans : action banned ou unbanned, player_id, pseudo, alliance_tag ; seuls les joueurs présents dans les deux exports comptent. Relancer avec `apres` égal à `suite`. Lecture seule.",
+        "parameters": [
+          {
+            "name": "apres",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{12}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Relevés après le curseur"
+          },
+          "403": {
+            "description": "Scope absent"
+          },
+          "422": {
+            "description": "Paramètre invalide"
           }
         }
       }
