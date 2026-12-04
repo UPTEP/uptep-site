@@ -338,10 +338,11 @@ function mountConvoys(context,auth,serverTime,travelData=null,stockAccess=false)
    return {text,title};
   }
   function paint(){
-   const u=current,view=stock?.view(u)??null,cover=view?.cover??null,name=u.target||u.pseudo_demandeur,isLocked=locked(),relay=!!u.production?.relay,estimate=convoyProductionEstimate(u);
+   // A demand locked for good (covered by a stock reading): the stock shown now may have been spent on its work.
+   const u=current,held=missing?.held??null,view=stock?.view(u)??null,cover=held?null:view?.cover??null,name=u.target||u.pseudo_demandeur,isLocked=locked(),relay=!!u.production?.relay,estimate=convoyProductionEstimate(u);
    chip.textContent=isLocked?'🔒 Couverte':relay?'Relais':'À compléter';chip.dataset.kind=isLocked?'covered':relay?'relay':'todo';
    const folded=isLocked&&!openCovered.has(id);form.dataset.collapsed=folded?'1':'';form.classList.toggle('uptep-card-covered',isLocked);
-   lockLine.hidden=!isLocked;lockLine.textContent=isLocked?'Le stock simulé et les convois en route la couvrent. En attente qu’un HC ou '+name+' la termine (Consulter / Gérer).':'';
+   lockLine.hidden=!isLocked;lockLine.textContent=isLocked?(held?'Couverte depuis le '+uptepLaunchDate(held)+' d’après un relevé du stock de '+name+' et les convois en route ; verrouillée même si son stock baisse ensuite (lancement). ':'Le stock simulé et les convois en route la couvrent. ')+'En attente qu’un HC ou '+name+' la termine (Consulter / Gérer).':'';
    wait.hidden=!isLocked;fold.hidden=!isLocked;fold.textContent=folded?'Afficher ▾':'Replier ▴';fold.setAttribute('aria-expanded',String(!folded));
    tdcBadge.textContent=estimate.tdc===null?'TdC : inconnu':'TdC : '+fmt(estimate.tdc)+' cm²';tdcBadge.title='Dernier TdC connu · relevé du '+observed(u.production?.tdc_at)+'.';
    // Asked resources only; a remainder raised by a HC brings one back.
@@ -404,7 +405,7 @@ function mountConvoys(context,auth,serverTime,travelData=null,stockAccess=false)
    for(const [k,,unit] of shown){let n=0n;try{n=BigInt(convoyInputNumber(inputs[k]?.value||'0'));}catch{after.hidden=true;return;}typed+=n;if(missing[k]>n)left.push(fmt(missing[k]-n)+' '+unit);}
    after.hidden=typed===0n;after.classList.toggle('is-ok',!left.length);after.textContent=left.length?'Après cet envoi : il manquera encore ≈ '+left.join(' · ')+'.':'Après cet envoi : demande couverte ✓';
   }
-  function updateSending(updated){current=updated;const fresh=stock?.missing(updated.id),known=fresh===undefined?updated.manquant:fresh;missing=known?{apples:big(known.apples),wood:big(known.wood)}:null;paint();applyFilter();}
+  function updateSending(updated){current=updated;const fresh=stock?.missing(updated.id),known=fresh===undefined?updated.manquant:fresh;missing=known?{apples:big(known.apples),wood:big(known.wood),held:known.held??null}:null;paint();applyFilter();}
   const updateProduction=updateSending;
   for(const [key,label] of [['apples','Pommes'],['wood','Matériaux']]){const wrap=el('label',label+' '),input=el('input');input.name=key;input.type='text';input.inputMode='decimal';input.value='0';input.required=true;wrap.prepend(icon(key));wrap.append(input);controls.append(wrap);inputs[key]=input;wraps[key]=wrap;}
   maxButton=el('button','Max');maxButton.type='button';maxButton.title='Remplit au maximum avec tes ouvrières libres (sans découvrir ton TdC), ton stock et ce qui manque à la demande.';controls.append(maxButton);

@@ -2,7 +2,7 @@
 // the details, with the buttons to update or close the demand. The server checks the chef right again on every request.
 // Coverage of a demand as computed by the server (scriptConvoyCoverage), null when not known.
 function convoyStockCover(cover){
- if(!cover)return null;const out={missing:0n,others:{}};
+ if(!cover)return null;const out={missing:0n,others:{},held:cover.held??null};
  for(const key of ['apples','wood']){const c=cover[key];out[key]={asked:BigInt(c.asked),have:BigInt(c.have),missing:BigInt(c.missing)};out.others[key]=BigInt(c.others);out.missing+=out[key].missing;}
  return out;
 }
@@ -28,6 +28,7 @@ function mountConvoyStock(context,{api,management,box,now,isActive,changed}){
  const KINDS=[['apples','pommes'],['wood','matériaux']];
  const resources=amounts=>KINDS.filter(([k])=>amounts[k]>0n).map(([k,t])=>fmt(amounts[k])+' '+t).join(' · ');
  function missingText(d,cover){
+  if(cover.held)return 'Manquant : rien, demande verrouillée depuis le '+when(cover.held)+' : un relevé de stock et les convois en route la couvraient (le stock a pu être dépensé depuis pour son lancement)';
   if(cover.missing===0n)return 'Manquant : rien, demande couverte';
   const prod=convoyStockProduction(d,cover.missing,now());
   return 'Manquant ≈ '+resources({apples:cover.apples.missing,wood:cover.wood.missing})+(prod?' · auto-prod ≈ '+convoyProductionMinutes(prod.minutes)+' ('+prod.cycles.toLocaleString('fr-FR')+' cycle'+(prod.cycles===1n?'':'s')+', vers le '+when(prod.finish)+')':'');
@@ -95,7 +96,7 @@ function mountConvoyStock(context,{api,management,box,now,isActive,changed}){
   state(){return denied?'denied':data?'ready':failed?'failed':'loading';},
   show(d){open(d).catch(e=>{if(!stopped)management.error(e.message);});},
   // What is missing according to the latest stocks; undefined when they do not know.
-  missing(id){const cover=denied?undefined:data?.covers?.[String(id)];return cover?{apples:cover.apples.missing,wood:cover.wood.missing}:cover;},
+  missing(id){const cover=denied?undefined:data?.covers?.[String(id)];return cover?{apples:cover.apples.missing,wood:cover.wood.missing,held:cover.held??null}:cover;},
   allowed(){return !denied&&!!data;},
   // The list brings the stocks along; ask for them only if it did not.
   accept(result){if(result){generation++;keep(result);}else if(watched.size)load().catch(()=>{if(!stopped&&!data){failed=true;changed();}});},

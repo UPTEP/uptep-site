@@ -89,7 +89,34 @@ function saveGameWorks(PDO $p,int $userId,string $player,string $group,$works,?i
     $up=$p->prepare("INSERT INTO game_works(player_id,grp,work_key,level,ends_at,user_id) VALUES (?,?,?,?,to_timestamp(?),?)
         ON CONFLICT(player_id,grp,work_key,level) DO UPDATE SET ends_at=excluded.ends_at,user_id=excluded.user_id,seen_at=now()");
     foreach($clean as [$k,$l,$at])$up->execute([$player,$group,$k,$l,$at,$userId]);
+    closeLaunchedDemands($p,$player,$group,array_values($clean));
     return count($clean);
+}
+
+/** The running work of $running ([key, level, ends_at]) that fulfils a demand: same building or research, at the
+ * demanded level or above (the lowest one). Null when the object is not recognised, has no level or is not running. */
+function launchedWork(array $demand,string $group,array $running): ?array {
+    $found=gameWorkKey($demand['objet']??null,false);$level=$demand['niveau']===null?null:(int)$demand['niveau'];
+    if($found===null||$found[0]!==$group||$level===null)return null;$match=null;
+    foreach($running as $w)if($w[0]===$found[1]&&$w[1]>=$level&&($match===null||$w[1]<$match[1]))$match=$w;
+    return $match;
+}
+
+/** Validated open demands of $player whose work UPTEP+ has just read running in the game: closed, as the requester
+ * would, and the launch recorded with the end read in the game when the level is the demanded one. Their stock was
+ * spent on it, so they must not come back as "À compléter". Returns the closed ids. */
+function closeLaunchedDemands(PDO $p,string $player,string $group,array $running): array {
+    if(!$running)return [];
+    $q=$p->prepare("SELECT id::text,objet,niveau FROM demandes_convois WHERE serveur='s5' AND iddemandeur=? AND valide AND NOT fini AND NOT annulee AND niveau IS NOT NULL ORDER BY id FOR UPDATE");$q->execute([$player]);
+    $close=$p->prepare("UPDATE demandes_convois SET fini=true,fin_manuelle=true,date_fin=now(),discord_cloture=discord_demandeur,pseudo_cloture=pseudo_demandeur||' (lancement relevé par UPTEP+)' WHERE id=?");
+    $launch=$p->prepare("UPDATE demandes_convois SET lancement_construction=LEAST(now(),to_timestamp(?)-interval '1 second'),fin_construction=to_timestamp(?),discord_lancement=discord_demandeur,pseudo_lancement=pseudo_demandeur,date_confirmation_lancement=now() WHERE id=? AND lancement_construction IS NULL");
+    $closed=[];
+    foreach($q->fetchAll(PDO::FETCH_ASSOC) as $d){
+        $w=launchedWork($d,$group,$running);if($w===null)continue;
+        $close->execute([$d['id']]);if($w[1]===(int)$d['niveau'])$launch->execute([$w[2],$w[2],$d['id']]);
+        $closed[]=$d['id'];
+    }
+    return $closed;
 }
 
 /** A demand's work: official name when the object is recognised ("VA" → "Vitesse d’attaque"), else as typed.

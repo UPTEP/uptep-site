@@ -126,5 +126,14 @@ const covers=()=>({870:cover(60547453,70524547,3000000),867:null,702:null});
  if(shots)await (await t.page.$('#uptep-convoys')).screenshot({path:shots+'/locked-chef.png'});
  // Chef right withdrawn: the list's own value applies, no more insisting.
  t.state.status=403;await t.page.evaluate(()=>document.querySelector('.uptep-convoy-stock').click());await t.page.waitForFunction(()=>document.querySelector('#uptep-convoys-panel-current form button[type=submit]').textContent==='Envoyer');assert.deepEqual(await ui(t.page),{wood:true,max:true,send:true,label:'Envoyer',lock:true,folded:true,gap:'Couvert ✓'});assert.deepEqual(t.errors,[]);await t.page.close();
- console.log('OK: cards and filters, stock and details for chefs only, pop-up details and actions, unknown and old readings, right withdrawn, missing and lock');
+ // Locked for good by a stock reading (scriptConvoyCovers): stays covered though the stock now shows it spent.
+ const HELD='2026-12-04T04:28:12+00:00',heldList=demands.map((d,i)=>i?{...d,manquant:null}:{...d,manquant:{apples:'0',wood:'0',held:HELD}});
+ t=await open(false,{list:heldList});assert.deepEqual(await ui(t.page),{wood:true,max:true,send:true,label:'Envoyer',lock:true,folded:true,gap:'Couvert ✓'});
+ assert.match(await t.page.$eval('.uptep-convoy-lock',e=>e.textContent),/^Couverte depuis le 04\/12 05:28 d’après un relevé du stock de J43 .*HC ou J43 la termine/);await t.page.close();
+ t=await open(true,{list:heldList,cover:{...covers(),870:{...cover(10,0,0),held:HELD}}});await t.page.waitForFunction(()=>document.querySelector('.uptep-convoy-stock'));
+ assert.deepEqual(await ui(t.page),{wood:false,max:true,send:false,label:'Envoyer quand même',lock:true,folded:true,gap:'Couvert ✓'});
+ assert.match(await t.page.$eval('#uptep-convoys-panel-current .uptep-card-bars',e=>e.textContent),/Couvert ≈ 131\s072\s000 \/ 131\s072\s000/);
+ await t.page.evaluate(()=>document.querySelector('.uptep-convoy-stock').click());await t.page.waitForFunction(()=>/verrouillée depuis le 04\/12 05:28/.test(document.querySelector('#uptep-convoy-modal')?.textContent||''));
+ if(shots)await (await t.page.$('#uptep-convoys')).screenshot({path:shots+'/held.png'});assert.deepEqual(t.errors,[]);await t.page.close();
+ console.log('OK: cards and filters, stock and details for chefs only, pop-up details and actions, unknown and old readings, right withdrawn, missing and lock, lock kept after a launch');
 }finally{await browser.close();}})().catch(e=>{console.error(e);process.exit(1);});

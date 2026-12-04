@@ -84,12 +84,12 @@ function scriptConvoys(PDO $p,PDO $game,array $actor,array $body):array {
         if($apple==='0'&&$wood==='0')throw new DomainException('Quantités nulles.',422);
         $q=$game->prepare("SELECT pseudo FROM players WHERE server='s5' AND player_id=? AND is_present");$q->execute([$d['iddemandeur']]);$target=$q->fetchColumn();
         if(!$target||$target!==($body['target']??null))throw new DomainException('Le destinataire a changé. Actualise les demandes.',409);
-        // The stock and the convoys on their way may already cover the demand: locked until it is closed (or until a new
-        // reading shows otherwise), except for a chef who insists. Otherwise at most what is missing is sent. A convoy
-        // that left is always declared: only its departure is checked.
+        // The stock and the convoys on their way may already cover the demand: locked until it is closed (or, when the
+        // cover needed the estimated production, until a new reading shows otherwise), except for a chef who insists.
+        // Otherwise at most what is missing is sent. A convoy that left is always declared: only its departure is checked.
         $missing=null;try{$viewer=(string)$member['id'];$missing=scriptConvoyMissing(scriptConvoyCovers($p,$viewer,scriptConvoyStocks($p,$game,$viewer,new DateTimeImmutable()))[$checked]??null);}catch(Throwable $e){error_log('UPTEP convoy stock: '.$e->getMessage());}
         $locked=$missing&&$missing['apples']==='0'&&$missing['wood']==='0';$forced=$locked&&($body['force']??false)===true&&memberReportAllowed($p,$actor);
-        if($locked&&!$forced)throw new DomainException('Demande verrouillée : le stock simulé et les convois en route la couvrent. Un HC ou le demandeur peut la terminer.',409);
+        if($locked&&!$forced)throw new DomainException('Demande verrouillée : '.(isset($missing['held'])?'un relevé du stock du demandeur et les convois en route la couvrent depuis le '.(new DateTimeImmutable($missing['held']))->setTimezone(new DateTimeZone('Europe/Paris'))->format('d/m à H:i'):'le stock simulé et les convois en route la couvrent').'. Un HC ou le demandeur peut la terminer.',409);
         if($missing&&!$locked&&($body['adjust']??false)===true){
             $apple=(string)min((int)$apple,(int)$missing['apples']);$wood=(string)min((int)$wood,(int)$missing['wood']);
             if($apple==='0'&&$wood==='0')throw new DomainException('Rien à envoyer : il ne manque plus de cette ressource.',409);

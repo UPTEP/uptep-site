@@ -27,13 +27,49 @@ function scriptConvoyCoverage(array $demand,?array $player):?array{
     }
     return $out;
 }
-/** Coverage of every validated open demand the viewer can see, by demand id (null: unknown). */
+/** The same coverage without the estimated production: the reading, the convoys declared since and those on their way.
+ * Facts only, so such a cover is kept (scriptConvoyCovers) when the stock is spent afterwards. */
+function scriptConvoyFirmCoverage(array $demand,?array $player):?array{
+    $e=$player['estimate']??null;if(!$e)return null;
+    $e['wood']=(string)max(0,(int)$e['wood']-max(0,(int)($e['production']??0)));
+    return scriptConvoyCoverage($demand,['estimate'=>$e]+$player);
+}
+/** A locked demand: nothing missing, whatever the stock shows now. 'held' is when it was locked. */
+function scriptConvoyHeld(array $d,?array $cover,string $since):array{
+    $cover??=['apples'=>['asked'=>$d['nbpomme_original'],'have'=>'0','others'=>'0'],'wood'=>['asked'=>$d['nbmateriaux_original'],'have'=>'0','others'=>'0']];
+    foreach(['apples','wood'] as $key)$cover[$key]['missing']='0';
+    return $cover+['held'=>(new DateTimeImmutable($since))->format(DATE_ATOM)];
+}
+/** Coverage of every validated open demand the viewer can see, by demand id (null: unknown). A demand covered by the
+ * facts is locked for good (demandes_verrous): when the requester launches the work, the reading that follows shows the
+ * stock spent and the demand must not come back as "À compléter". A cover that needed the estimated production
+ * still follows each new reading. */
 function scriptConvoyCovers(PDO $p,string $viewer,array $players): array {
-    $out=[];foreach($p->query("SELECT id::text,iddemandeur::text,objet,nbpomme_original::text,nbmateriaux_original::text,nbpomme_restant::text,nbmateriaux_restant::text FROM demandes_convois WHERE serveur='s5' AND valide AND NOT fini AND NOT annulee".botHiddenSql($p,$viewer,'id'))->fetchAll(PDO::FETCH_ASSOC) as $d)$out[$d['id']]=scriptConvoyCoverage($d,$players[$d['iddemandeur']]??null);
+    $out=[];$lock=null;
+    // The stock is counted whole for each demand of a requester: a lock is only taken on a requester's only demand in
+    // progress (relays aside), and it no longer holds once another one is validated. It also stops holding when the
+    // demand is reopened: remainder above the locked one, new validation, convoy of the demand cancelled.
+    $other="FROM demandes_convois o WHERE o.iddemandeur=d.iddemandeur AND o.id<>d.id AND o.serveur='s5' AND o.valide AND NOT o.annulee AND o.objet !~* '^\\s*relais\\M'";
+    $rows=$p->query("SELECT d.id::text,d.iddemandeur::text,d.objet,d.nbpomme_original::text,d.nbmateriaux_original::text,d.nbpomme_restant::text,d.nbmateriaux_restant::text,
+        EXISTS(SELECT 1 $other AND NOT o.fini) AS autres,
+        CASE WHEN v.depuis>=d.date_validation AND d.nbpomme_restant<=v.pommes_restant AND d.nbmateriaux_restant<=v.materiaux_restant
+          AND NOT EXISTS(SELECT 1 FROM convois_effectues c WHERE c.iddemande=d.id AND c.annule AND c.date_annulation>=v.depuis)
+          AND NOT EXISTS(SELECT 1 $other AND o.date_validation>=v.depuis) THEN v.depuis END AS verrou
+        FROM demandes_convois d LEFT JOIN demandes_verrous v ON v.iddemande=d.id WHERE d.serveur='s5' AND d.valide AND NOT d.fini AND NOT d.annulee".botHiddenSql($p,$viewer,'d.id'))->fetchAll(PDO::FETCH_ASSOC);
+    foreach($rows as $d){
+        $player=$players[$d['iddemandeur']]??null;$cover=scriptConvoyCoverage($d,$player);
+        if($d['verrou']!==null){$out[$d['id']]=scriptConvoyHeld($d,$cover,(string)$d['verrou']);continue;}
+        $firm=scriptConvoyMissing(scriptConvoyFirmCoverage($d,$player));
+        if(!$d['autres']&&$firm===['apples'=>'0','wood'=>'0']){
+            $lock??=$p->prepare('INSERT INTO demandes_verrous(iddemande,depuis,pommes_restant,materiaux_restant) VALUES(?,now(),?,?) ON CONFLICT(iddemande) DO UPDATE SET depuis=excluded.depuis,pommes_restant=excluded.pommes_restant,materiaux_restant=excluded.materiaux_restant RETURNING depuis');
+            $lock->execute([$d['id'],$d['nbpomme_restant'],$d['nbmateriaux_restant']]);$out[$d['id']]=scriptConvoyHeld($d,$cover,(string)$lock->fetchColumn());continue;
+        }
+        $out[$d['id']]=$cover;
+    }
     return $out;
 }
-/** What is missing on a demand, shown to everyone; null when not known. */
-function scriptConvoyMissing(?array $cover): ?array {return $cover===null?null:['apples'=>$cover['apples']['missing'],'wood'=>$cover['wood']['missing']];}
+/** What is missing on a demand, shown to everyone; null when not known. 'held': locked since then. */
+function scriptConvoyMissing(?array $cover): ?array {return $cover===null?null:['apples'=>$cover['apples']['missing'],'wood'=>$cover['wood']['missing']]+(isset($cover['held'])?['held'=>$cover['held']]:[]);}
 /** Chefs: the stocks, with one demand when its pop-up is opened. */
 function scriptConvoyStock(PDO $p,PDO $game,array $actor,array $member,array $body,?DateTimeImmutable $now=null): array {
     // Same right as the member reports, read again in the database on every request.

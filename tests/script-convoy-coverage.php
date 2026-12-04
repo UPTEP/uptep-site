@@ -18,4 +18,13 @@ check($cover([],[],['nbmateriaux_restant'=>'90'])['wood']['missing']==='90','cap
 check(scriptConvoyMissing($cover(['apples'=>'500'],[],['nbmateriaux_restant'=>'0']))===['apples'=>'0','wood'=>'0'],'covered once the rest was adjusted to zero');
 check(scriptConvoyCoverage($demand,['estimate'=>null,'incoming'=>[]])===null&&scriptConvoyCoverage($demand,null)===null,'unknown stock');
 check($cover([],[],['objet'=>'Relais Sud'])===null,'relay');check(scriptConvoyMissing(null)===null,'unknown missing');
+// Firm cover: without the estimated production, which is the only guess in the stock.
+$firm=fn(array $e)=>scriptConvoyMissing(scriptConvoyFirmCoverage($demand,['estimate'=>array_replace($base,$e),'incoming'=>[]]));
+check($firm(['wood'=>'300','production'=>'0'])['wood']==='0','firm: the reading covers');
+check($firm(['wood'=>'300','production'=>'150'])['wood']==='90','firm: production left out');
+check($firm(['wood'=>'300','production'=>'-20'])['wood']==='0','firm: a negative production (colony tax) is not added');
+check(scriptConvoyFirmCoverage($demand,['estimate'=>null,'incoming'=>[]])===null,'firm: unknown stock');
+$held=scriptConvoyHeld($demand,$cover(),'2026-12-04 04:28:12.5+00');
+check(scriptConvoyMissing($held)===['apples'=>'0','wood'=>'0','held'=>'2026-12-04T04:28:12+00:00'],'held: nothing missing');check($held['wood']['have']==='60','held: the stock stays as known');
+check(scriptConvoyMissing(scriptConvoyHeld($demand,null,'2026-12-04 04:28:12+00'))['wood']==='0','held: without a stock');
 echo "Coverage OK\n";

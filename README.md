@@ -153,6 +153,12 @@ Appliquer `app/convoy-overage.sql` avant le code. Tout dépassement du restant, 
 
 Vérification dédiée : `tests/convoy-overage.php` dans un schéma PostgreSQL temporaire, en complément de `tests/run-bot-convoys.py` et des scénarios Chromium de `tests/script-convoys-browser.cjs`.
 
+### Demandes lancées en jeu et verrou des demandes couvertes
+
+Appliquer `app/demand-cover-lock.sql` avant le code. Quand UPTEP+ relève sur Construction.php ou Laboratoire.php un travail en cours du demandeur au niveau demandé ou au-dessus, ses demandes validées et en cours pour ce travail sont terminées à son nom (« (lancement relevé par UPTEP+) »), avec le lancement enregistré lorsque le niveau est celui demandé (`closeLaunchedDemands`, `app/game-works.php`). Les demandes en attente et les relais ne sont pas touchés. Sans ce relevé (UPTEP+ absent ou collecte des bâtiments désactivée), une demande couverte par un relevé de stock et les convois en route, sans compter la production estimée, reste verrouillée jusqu’à sa clôture manuelle, même si le relevé suivant montre le stock dépensé (`demandes_verrous`, `app/script-convoy-stock.php`). Le verrou n’est posé que sur la seule demande en cours du demandeur, relais exceptés, car son stock est compté en entier pour chacune. Il est levé si le restant remonte, si un convoi de la demande est annulé, si elle est validée de nouveau ou si une autre demande du demandeur est validée. Une couverture qui repose sur la production estimée suit toujours chaque nouveau relevé. Un HC peut toujours forcer un envoi.
+
+Vérification : `php tests/demand-launch-lock.php` (utilisateur postgres, schéma temporaire supprimé à la fin), `php tests/game-works.php`, `php tests/script-convoy-coverage.php` et `node tests/convoy-stock-browser.cjs`.
+
 ### Cadre chef sur les profils membres
 
 Appliquer `app/member-report.sql` avant de publier les fichiers PHP : nouvelles dates d’usage sur `users`, table `member_stat_history` et trigger transactionnel sur `user_stats`. Le cadre est réservé au droit exact `users.is_chef` et aux profils des membres S5 encore présents chez UPTEP. Les clés, mots de passe, emails et identifiants Discord ne font pas partie de sa réponse. Les nouvelles dates d’utilisation commencent à la mise en place ; une clé générée n’est pas une preuve d’installation du script. Les relevés, activités déclarées et variations de stocks sont présentés avec leur couverture et leurs limites, sans production fictive ni classement automatique des membres.
