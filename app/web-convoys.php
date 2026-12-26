@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__.'/bot-convoys.php';
 require_once __DIR__.'/bot-deliveries.php';
 require_once __DIR__.'/bot-reports.php';
+require_once __DIR__.'/script-convoys.php';
 function convoyIdentity(array $u): array {
     $q=db()->prepare('SELECT discord_login_id::text FROM users WHERE id=?');$q->execute([$u['id']]);$discord=$q->fetchColumn();
     if(!$discord)throw new DomainException('Ton compte doit être associé à ton ID Discord par un administrateur pour utiliser les demandes et convois.',403);
@@ -102,3 +103,38 @@ function convoyDate(?string $raw): string {
 function convoyAmount(mixed $n): string {return preg_replace('/(?<=\d)(?=(?:\d{3})+$)/u',' ',(string)$n);}
 
 function convoyAutoBadge(array $d): void {if($d['auto_production']??false)echo '<span class="convoy-auto-badge">Auto production</span>';}
+
+/** Harvest per 30-minute cycle, colonies included: same arithmetic as convoyColonyCapacity() in the userscript. */
+function convoyCapacity(?array $c): ?int {
+    if($c===null)return null;$transfer=static fn(array $t):int=>intdiv((int)$t['terrain']*$t['percent'],100);
+    return (int)$c['own']-($c['loss']?$transfer($c['loss']):0)+array_sum(array_map($transfer,$c['gains']));
+}
+/** Time for the requester to produce the missing amount; cycles end at :00 and :30, like in the userscript. */
+function convoySelfProduction(int $missing,?int $capacity,int $now): ?array {
+    if($missing<=0||!$capacity||$capacity<0)return null;
+    $cycles=intdiv($missing+$capacity-1,$capacity);$finish=(intdiv($now,1800)+$cycles)*1800;
+    return ['cycles'=>$cycles,'finish'=>$finish,'seconds'=>$finish-$now];
+}
+/** Adds to each validated open demand what the game script shows: 'manquant' (null when the stock is not known),
+ * 'couverte' and 'auto_prod'. The requester's stock itself is never returned. Never at the expense of the page. */
+function convoyWithMissing(array $rows,string $viewer): array {
+    foreach($rows as &$d)$d+=['manquant'=>null,'couverte'=>false,'auto_prod'=>null];unset($d);
+    if(!array_filter($rows,static fn($d)=>($d['valide']??true)&&!($d['fini']??false)&&!($d['annulee']??false)))return $rows;
+    try{
+        $p=db();$game=db(true);$now=new DateTimeImmutable();
+        $covers=scriptConvoyCovers($p,$viewer,scriptConvoyStocks($p,$game,$viewer,$now));
+        $levels=scriptConvoyCurrentColonyLevels($p);$players=[];
+        foreach($game->query("SELECT player_id::text,field::text,master_player_id::text,alliance_tag FROM players WHERE server='s5' AND is_present AND upper(alliance_tag)='UPTEP'")->fetchAll(PDO::FETCH_ASSOC) as $r)$players[$r['player_id']]=$r;
+        foreach($rows as &$d){
+            $m=scriptConvoyMissing($covers[$d['id']]??null);if($m===null)continue;
+            $d['manquant']=$m;$d['couverte']=$m['apples']==='0'&&$m['wood']==='0';
+            $d['auto_prod']=convoySelfProduction((int)$m['apples']+(int)$m['wood'],convoyCapacity(scriptConvoyColonyCapacity((string)$d['iddemandeur'],$players,$levels)),$now->getTimestamp());
+        }unset($d);
+    }catch(Throwable $e){error_log('UPTEP web convoy missing: '.$e->getMessage());}
+    return $rows;
+}
+/** To complete first, then covered, then awaiting validation; the original order is kept within each group. */
+function convoySort(array $demands): array {
+    $rank=static fn(array $d):int=>!$d['valide']?2:($d['couverte']?1:0);
+    usort($demands,static fn($a,$b)=>$rank($a)<=>$rank($b));return $demands;
+}

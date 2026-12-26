@@ -95,3 +95,6 @@
 .chaine-save-status{margin-right:auto;font-size:13px;color:#687b85}.chaine-save.is-dirty .chaine-save-status{color:#705000;font-weight:700}
 .chaine-save .save-user:disabled{opacity:.5;cursor:default;filter:none}
 .chaine-table tbody tr.is-dirty>*{background:#fff8e1}.chaine-table tbody tr.is-dirty .chaine-order{border-color:#dbab39}
+
+/* Convoy demands: groups of the list, and demands already covered (nothing left to send). */
+.convoy-group{margin:26px 0 8px;font-size:1.1rem}.convoy-page .state-couverte,.convoy-list-card .state-couverte{background:#e7edf1;color:#445866;border:1px solid #c5d1d8}.convoy-list-card.convoy-covered{border-left-color:#8498a5;background:#f3f6f8}
